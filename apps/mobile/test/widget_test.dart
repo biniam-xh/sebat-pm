@@ -27,8 +27,13 @@ void main() {
     final auth = FakeAuthRepository.signedIn();
     addTearDown(auth.dispose);
 
-    await tester.pumpWidget(SebatPmApp(authRepository: auth));
-    await tester.pump();
+    await tester.pumpWidget(
+      SebatPmApp(authRepository: auth, firestore: FakeFirebaseFirestore()),
+    );
+    // Let bootstrap seed #general and the channel stream deliver it.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(find.text('SebatPM'), findsOneWidget);
     expect(find.text('#general'), findsWidgets);
@@ -86,14 +91,15 @@ void main() {
     final result = await TeamBootstrap(firestore: firestore).ensureReady();
     expect(result.teamId, TeamBootstrap.defaultTeamId);
     expect(result.workspaceName, TeamBootstrap.defaultWorkspaceName);
-    expect(result.generalChannelId, TeamBootstrap.generalChannelName);
-    expect(result.standupChannelId, TeamBootstrap.standupChannelName);
+    expect(result.generalChannelId, 'default_general');
+    expect(result.standupChannelId, 'default_standup');
     expect(result.seeded, isTrue);
 
     final workspace = await firestore.collection('workspaces').doc('default').get();
     expect(workspace.data()?['name'], TeamBootstrap.defaultWorkspaceName);
 
-    final channel = await firestore.collection('channels').doc('general').get();
+    final channel =
+        await firestore.collection('channels').doc('default_general').get();
     expect(channel.data()?['type'], 'general');
   });
 

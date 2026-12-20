@@ -13,10 +13,14 @@ class AuthGate extends StatefulWidget {
     super.key,
     required this.authRepository,
     required this.child,
+    this.bootstrap = const TeamBootstrap(),
   });
 
   final AuthRepository authRepository;
   final Widget child;
+
+  /// Default-workspace bootstrap run once per signed-in session.
+  final TeamBootstrap bootstrap;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -32,9 +36,10 @@ class _AuthGateState extends State<AuthGate> {
 
     _workspaceBootstrapped = true;
     try {
-      await const TeamBootstrap().ensureReady();
-    } catch (_) {
+      await widget.bootstrap.ensureReady();
+    } catch (error) {
       // Preserve the auth flow even if bootstrap fails; the app can retry.
+      debugPrint('Workspace bootstrap failed: $error');
       _workspaceBootstrapped = false;
     }
   }

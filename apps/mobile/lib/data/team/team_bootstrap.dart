@@ -16,55 +16,57 @@ class TeamBootstrap {
   static const generalChannelName = 'general';
   static const standupChannelName = 'standup';
 
+  /// Channel doc ids are workspace-scoped so two workspaces can each own a
+  /// `#general` (and so a channel name is unique within its workspace).
+  static String channelIdFor(String workspaceId, String channelName) =>
+      '${workspaceId}_$channelName';
+
   final String teamId;
   final FirebaseFirestore? firestore;
 
+  /// Idempotent: creates the workspace and `#general` only when missing, in
+  /// one transaction so concurrent first sign-ins cannot overwrite each other.
   Future<TeamBootstrapResult> ensureReady() async {
-    final activeFirestore = firestore ?? FirebaseFirestore.instance;
-    final workspaceRef = activeFirestore.collection('workspaces').doc(teamId);
-    final workspaceSnapshot = await workspaceRef.get();
+    final db = firestore ?? FirebaseFirestore.instance;
+    final workspaceRef = db.collection('workspaces').doc(teamId);
+    final generalId = channelIdFor(teamId, generalChannelName);
+    final generalRef = db.collection('channels').doc(generalId);
 
-    var seeded = false;
+    final outcome = await db.runTransaction((tx) async {
+      final workspace = await tx.get(workspaceRef);
+      final general = await tx.get(generalRef);
+      var seeded = false;
 
-    if (!workspaceSnapshot.exists) {
-      await workspaceRef.set({
-        'name': defaultWorkspaceName,
-        'timezone': 'UTC',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      seeded = true;
-    }
+      if (!workspace.exists) {
+        tx.set(workspaceRef, {
+          'name': defaultWorkspaceName,
+          'timezone': 'UTC',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        seeded = true;
+      }
 
-    final channelsRef = activeFirestore.collection('channels');
-    final generalQuery = await channelsRef
-        .where('workspaceId', isEqualTo: teamId)
-        .where('name', isEqualTo: generalChannelName)
-        .limit(1)
-        .get();
+      if (!general.exists) {
+        tx.set(generalRef, {
+          'workspaceId': teamId,
+          'name': generalChannelName,
+          'type': 'general',
+          'createdBy': 'system',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        seeded = true;
+      }
 
-    if (generalQuery.docs.isEmpty) {
-      await channelsRef.doc(generalChannelName).set({
-        'workspaceId': teamId,
-        'name': generalChannelName,
-        'type': 'general',
-        'createdBy': 'system',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      seeded = true;
-    }
-
-    final workspaceData = (await workspaceRef.get()).data() ?? const <String, dynamic>{};
-    final generalDocRef = channelsRef.doc(generalChannelName);
-    final generalChannelSnapshot = await generalDocRef.get();
+      final name = workspace.data()?['name'] as String?;
+      return (seeded: seeded, workspaceName: name ?? defaultWorkspaceName);
+    });
 
     return TeamBootstrapResult(
       teamId: teamId,
-      workspaceName: (workspaceData['name'] as String?) ?? defaultWorkspaceName,
-      generalChannelId: generalChannelSnapshot.exists
-          ? generalChannelSnapshot.id
-          : generalChannelName,
-      standupChannelId: standupChannelName,
-      seeded: seeded,
+      workspaceName: outcome.workspaceName,
+      generalChannelId: generalId,
+      standupChannelId: channelIdFor(teamId, standupChannelName),
+      seeded: outcome.seeded,
     );
   }
 }

@@ -119,7 +119,7 @@ Implement Google Sign-In, sign-out, and basic session restore into the dual-mode
 ### T-005 — Default workspace bootstrap + seed `#general`
 - **Phase:** 0
 - **Track:** S
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-004
 - **PRD:** §5.1, §5.4, Epic A
 - **Architecture:** §4 workspaces/channels; §7 `ensureDefaultWorkspace`
@@ -131,6 +131,7 @@ Support multiple workspaces in the data model, but the bootstrapping path create
 - Given a signed-in user, when the app loads workspace data, then the default workspace named `Sebat` exists and `#general` is present without a workspace create screen.
 - Given the app is workspace-aware, when a user later accesses another workspace, then the same bootstrap flow does not create duplicate default workspaces.
 - Given bootstrap idempotency, when run twice, then only one workspace named `Sebat` and one `general` channel exist.
+- Given a second workspace is bootstrapped, when its `#general` is created, then the default workspace keeps its own `#general` (channel ids are workspace-scoped: `{workspaceId}_{name}`).
 
 **Out of scope**
 - Workspace create UI; invites; roles; standup bot *execution* (T-015)
@@ -157,16 +158,17 @@ Parked: owner/admin invites while tenancy is a single shared team.
 ### T-014 — Channel list, create channel, open `#general`
 - **Phase:** 1a
 - **Track:** C
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-005
 - **PRD:** §5.4, Epic B
 - **Architecture:** §4 channels
 
 **Description**  
-Chat mode: list channels (including seeded `#general` and `#standup`), create custom channels, default selection `#general`.
+Chat mode: list the workspace's channels in realtime (including seeded `#general`), create custom channels, default selection `#general`.
 
 **Acceptance criteria**
-- Given the shared team, when Chat opens, then `#general` and `#standup` are listed and `#general` is selectable by default.
+- Given the default workspace, when Chat opens, then `#general` is listed and selected by default (`#standup` returns with T-015).
+- Given a channel name that already exists in the workspace (after normalizing to lowercase-hyphenated), when a member creates it, then creation is rejected with a clear message.
 - Given a member, when they create a custom channel with a name, then it appears for other members.
 - Given Chat UI, when inspected, then it does not import `features/projects` widgets.
 
@@ -178,18 +180,19 @@ Chat mode: list channels (including seeded `#general` and `#standup`), create cu
 ### T-018 — Realtime channel messages + composer
 - **Phase:** 1a
 - **Track:** C
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-014
 - **PRD:** §5.4, Epic B
 - **Architecture:** §4 messages; §8 realtime
 
 **Description**  
-Send/receive markdown messages in a channel with realtime updates (attachments can be stubbed or follow-up).
+Send/receive markdown messages in a channel with realtime updates. Attachments and mentions follow in T-013-style follow-ups.
 
 **Acceptance criteria**
 - Given an open channel, when user A sends a message, then user B sees it without manual refresh.
 - Given the composer, when empty send is attempted, then it is rejected or no-op.
 - Given messages, when listed, then order is chronological.
+- Given a message with markdown (e.g. `**bold**`), when shown, then it renders as formatted text.
 
 **Out of scope**
 - Task chips (Track I); file attachments polish

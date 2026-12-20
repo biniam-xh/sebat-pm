@@ -1,0 +1,56 @@
+rules_version = '2';
+
+// MVP rules (architecture §6): authenticated users share the default
+// workspace. Tighten with membership/role helpers when workspace roles return.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Users may only write their own profile; any signed-in user can read profiles.
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Channels (T-005 seed, T-014 create). Ids are `{workspaceId}_{name}`.
+    match /channels/{channelId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.workspaceId is string
+        && channelId == request.resource.data.workspaceId + '_' + request.resource.data.name
+        && request.resource.data.name.matches('^[a-z0-9_-]{1,40}$')
+        && (
+          (request.resource.data.type == 'custom'
+            && request.resource.data.createdBy == request.auth.uid)
+          || (request.resource.data.type == 'general'
+            && request.resource.data.createdBy == 'system')
+        );
+      // Name/type/workspace are immutable; other fields (e.g. projectId link) may change.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).unchangedKeys()
+             .hasAll(['workspaceId', 'name', 'type', 'createdBy']);
+      allow delete: if false;
+
+      // Messages (T-018): append-only, authored as yourself.
+      match /messages/{messageId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.bodyMd is string
+          && request.resource.data.bodyMd.size() > 0
+          && request.resource.data.bodyMd.size() <= 4000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Everything else (workspaces, projects, ...). Excludes collections with
+    // their own rules above, because overlapping matches are OR'd.
+    match /{collection}/{document=**} {
+      allow read, write: if signedIn()
+        && !(collection in ['users', 'channels']);
+    }
+  }
+}

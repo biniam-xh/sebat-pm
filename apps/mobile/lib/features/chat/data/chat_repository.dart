@@ -1,0 +1,163 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'package:sebatpm/data/team/team_bootstrap.dart';
+import 'package:sebatpm/features/chat/data/chat_models.dart';
+
+/// Chat persistence boundary (Track C).
+abstract class ChatRepository {
+  /// Realtime channels of [workspaceId], sorted with `#general` first then by
+  /// name.
+  Stream<List<Channel>> watchChannels(String workspaceId);
+
+  /// Creates a custom channel. Throws [ChatException] when the name is invalid
+  /// or already taken in the workspace.
+  Future<Channel> createChannel({
+    required String workspaceId,
+    required String rawName,
+    required ChatAuthor author,
+  });
+
+  /// Realtime messages of a channel, oldest first (most recent [limit]).
+  Stream<List<ChatMessage>> watchMessages(String channelId, {int limit});
+
+  /// Sends a markdown message. Throws [ChatException] for an empty body.
+  Future<void> sendMessage({
+    required String channelId,
+    required String bodyMd,
+    required ChatAuthor author,
+  });
+}
+
+class FirestoreChatRepository implements ChatRepository {
+  FirestoreChatRepository(this._db);
+
+  static const maxMessageLength = 4000;
+  static const defaultMessageLimit = 100;
+
+  final FirebaseFirestore _db;
+
+  CollectionReference<Map<String, dynamic>> get _channels =>
+      _db.collection('channels');
+
+  @override
+  Stream<List<Channel>> watchChannels(String workspaceId) {
+    // Single equality filter, sorted client-side: no composite index needed.
+    return _channels
+        .where('workspaceId', isEqualTo: workspaceId)
+        .snapshots()
+        .map((snap) {
+      final channels = snap.docs.map(_channelFromDoc).toList()
+        ..sort((a, b) {
+          if (a.type != b.type && a.type == ChannelType.general) return -1;
+          if (a.type != b.type && b.type == ChannelType.general) return 1;
+          return a.name.compareTo(b.name);
+        });
+      return channels;
+    });
+  }
+
+  @override
+  Future<Channel> createChannel({
+    required String workspaceId,
+    required String rawName,
+    required ChatAuthor author,
+  }) async {
+    final name = ChannelNames.normalize(rawName);
+    final error = ChannelNames.validate(name);
+    if (error != null) {
+      throw ChatException(error);
+    }
+
+    // Deterministic id makes "name unique within workspace" atomic.
+    final id = TeamBootstrap.channelIdFor(workspaceId, name);
+    final ref = _channels.doc(id);
+    await _db.runTransaction((tx) async {
+      final existing = await tx.get(ref);
+      if (existing.exists) {
+        throw ChatException('#$name already exists.');
+      }
+      tx.set(ref, {
+        'workspaceId': workspaceId,
+        'name': name,
+        'type': ChannelType.custom.name,
+        'createdBy': author.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    return Channel(
+      id: id,
+      workspaceId: workspaceId,
+      name: name,
+      type: ChannelType.custom,
+      createdBy: author.uid,
+    );
+  }
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(
+    String channelId, {
+    int limit = defaultMessageLimit,
+  }) {
+    return _channels
+        .doc(channelId)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.reversed.map(_messageFromDoc).toList(),
+        );
+  }
+
+  @override
+  Future<void> sendMessage({
+    required String channelId,
+    required String bodyMd,
+    required ChatAuthor author,
+  }) async {
+    final body = bodyMd.trim();
+    if (body.isEmpty) {
+      throw const ChatException('Message is empty.');
+    }
+    if (body.length > maxMessageLength) {
+      throw const ChatException(
+        'Message is too long (max $maxMessageLength characters).',
+      );
+    }
+
+    await _channels.doc(channelId).collection('messages').add({
+      'bodyMd': body,
+      'authorId': author.uid,
+      'authorName': author.displayName,
+      'attachmentIds': const <String>[],
+      'mentionIds': const <String>[],
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    return Channel(
+      id: doc.id,
+      workspaceId: data['workspaceId'] as String? ?? '',
+      name: data['name'] as String? ?? doc.id,
+      type: ChannelType.parse(data['type'] as String?),
+      createdBy: data['createdBy'] as String?,
+    );
+  }
+
+  ChatMessage _messageFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? const <String, dynamic>{};
+    final createdAt = data['createdAt'];
+    return ChatMessage(
+      id: doc.id,
+      bodyMd: data['bodyMd'] as String? ?? '',
+      authorId: data['authorId'] as String? ?? '',
+      authorName: data['authorName'] as String?,
+      // A just-sent message has no server timestamp until the write is acked;
+      // show "now" meanwhile (the SDK already orders it as the newest).
+      createdAt: createdAt is Timestamp ? createdAt.toDate() : DateTime.now(),
+    );
+  }
+}

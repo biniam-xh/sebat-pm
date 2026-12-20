@@ -74,11 +74,11 @@ workspaces/{workspaceId}
   name: 'Sebat', timezone, createdAt
   members/{userId}             # later when roles return
 
-channels/{channelId}
+channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per workspace)
   workspaceId, name, type: general | custom | standup,
   projectId?, createdBy, createdAt
   messages/{messageId}
-    bodyMd, authorId, attachmentIds[], mentionIds[],
+    bodyMd, authorId, authorName (denormalized at send), attachmentIds[], mentionIds[],
     taskRef?: { taskId, title, status },
     boardEvent?: { projectId, taskId, fromStatus?, toStatus? },
     standupRunId?, createdAt

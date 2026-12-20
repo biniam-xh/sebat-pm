@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:sebatpm/app/app_mode.dart';
 import 'package:sebatpm/features/auth/auth_scope.dart';
 import 'package:sebatpm/features/chat/chat_home_screen.dart';
+import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/projects/projects_home_screen.dart';
 
 /// Dual-mode shell: Chat (default) | Projects.
@@ -33,6 +34,18 @@ class _AppShellState extends State<AppShell> {
       return;
     }
     await auth.signOut();
+  }
+
+  /// Maps the auth session to Chat's author type, keeping Chat auth-agnostic.
+  ChatAuthor? _chatAuthor() {
+    final user = AuthScope.maybeOf(context)?.currentUser;
+    if (user == null) {
+      return null;
+    }
+    return ChatAuthor(
+      uid: user.uid,
+      displayName: user.displayName ?? user.email,
+    );
   }
 
   @override
@@ -74,7 +87,7 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
       body: switch (_mode) {
-        AppMode.chat => const ChatHomeScreen(),
+        AppMode.chat => ChatHomeScreen(author: _chatAuthor()),
         AppMode.projects => const ProjectsHomeScreen(),
       },
     );
