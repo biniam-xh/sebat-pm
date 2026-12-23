@@ -36,6 +36,7 @@ class ChatMessage {
     this.authorName,
     this.createdAt,
     this.attachments = const [],
+    this.mentionIds = const [],
   });
 
   final String id;
@@ -49,6 +50,91 @@ class ChatMessage {
 
   /// Denormalized from `attachments/{id}` so the list renders without lookups.
   final List<MessageAttachment> attachments;
+
+  /// Uids mentioned in [bodyMd] (T-023).
+  final List<String> mentionIds;
+}
+
+/// A workspace member as Chat shows them (from `users/{uid}`).
+class ChatMember {
+  const ChatMember({required this.uid, required this.displayName});
+
+  final String uid;
+  final String displayName;
+}
+
+/// Mention encoding (T-023). In markdown a mention is `[@Name](mention:uid)`
+/// so it renders as a highlighted link and still reads well as plain text;
+/// `mentionIds` carries the uids for notifications. Mirrored by
+/// functions/src/mentions.ts.
+abstract final class MentionText {
+  static const scheme = 'mention';
+  static const maxMentions = 20;
+
+  /// Converts composer text, where picked members appear as `@Name`, into
+  /// markdown plus the uids still present in the text.
+  static ({String bodyMd, List<String> mentionIds}) encode(
+    String text,
+    Map<String, String> pickedNamesByUid,
+  ) {
+    if (pickedNamesByUid.isEmpty) return (bodyMd: text, mentionIds: const []);
+    // One pass, longest names first, so "@Ann Lee" wins over "@Ann" and an
+    // already-encoded mention is never matched again.
+    final picks = pickedNamesByUid.entries.toList()
+      ..sort((a, b) => b.value.length.compareTo(a.value.length));
+    final uidByName = {for (final p in picks) p.value: p.key};
+    final pattern = RegExp(
+      '@(${picks.map((p) => RegExp.escape(p.value)).join('|')})'
+      r'(?![\p{L}\p{N}_])',
+      unicode: true,
+    );
+    final ids = <String>[];
+    final body = text.replaceAllMapped(pattern, (m) {
+      final name = m[1]!;
+      final uid = uidByName[name]!;
+      if (!ids.contains(uid)) {
+        if (ids.length >= maxMentions) return m[0]!;
+        ids.add(uid);
+      }
+      final label = name.replaceAll(RegExp(r'[\[\]()]'), '');
+      return '[@$label]($scheme:$uid)';
+    });
+    return (bodyMd: body, mentionIds: ids);
+  }
+
+  /// The active `@query` ending at [cursor], or null when not mentioning.
+  /// A query may contain one space (first + last name) but not a newline.
+  static String? activeQuery(String text, int cursor) {
+    if (cursor < 0 || cursor > text.length) return null;
+    final before = text.substring(0, cursor);
+    final at = before.lastIndexOf('@');
+    if (at < 0) return null;
+    if (at > 0 && !RegExp(r'\s').hasMatch(before[at - 1])) return null;
+    final query = before.substring(at + 1);
+    if (query.contains('\n') || query.length > 30) return null;
+    if (' '.allMatches(query).length > 1) return null;
+    return query;
+  }
+
+  static List<ChatMember> suggestions(
+    List<ChatMember> members,
+    String query, {
+    String? excludeUid,
+    int limit = 5,
+  }) {
+    final q = query.toLowerCase();
+    final matches = members
+        .where((m) => m.uid != excludeUid)
+        .where((m) => m.displayName.toLowerCase().contains(q))
+        .toList()
+      ..sort((a, b) {
+        final aStarts = a.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+        final bStarts = b.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+        if (aStarts != bStarts) return aStarts - bStarts;
+        return a.displayName.compareTo(b.displayName);
+      });
+    return matches.take(limit).toList();
+  }
 }
 
 /// A file already uploaded and attached to a message (T-022).

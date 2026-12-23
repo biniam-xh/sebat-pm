@@ -6,6 +6,7 @@ import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/auth/auth_repository.dart';
 import 'package:sebatpm/features/auth/auth_user.dart';
 import 'package:sebatpm/features/auth/sign_in_screen.dart';
+import 'package:sebatpm/features/notifications/push_registrar.dart';
 
 /// Gates the dual-mode shell behind a Firebase Auth session.
 class AuthGate extends StatefulWidget {
@@ -14,6 +15,7 @@ class AuthGate extends StatefulWidget {
     required this.authRepository,
     required this.child,
     this.bootstrap = const TeamBootstrap(),
+    this.push,
   });
 
   final AuthRepository authRepository;
@@ -22,6 +24,9 @@ class AuthGate extends StatefulWidget {
   /// Default-workspace bootstrap run once per signed-in session.
   final TeamBootstrap bootstrap;
 
+  /// Registers this device for pushes after sign-in (null in tests).
+  final PushRegistrar? push;
+
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
@@ -29,7 +34,7 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   bool _workspaceBootstrapped = false;
 
-  Future<void> _ensureWorkspaceBootstrapped() async {
+  Future<void> _ensureWorkspaceBootstrapped(AuthUser user) async {
     if (_workspaceBootstrapped) {
       return;
     }
@@ -42,6 +47,11 @@ class _AuthGateState extends State<AuthGate> {
       debugPrint('Workspace bootstrap failed: $error');
       _workspaceBootstrapped = false;
     }
+    try {
+      await widget.push?.register(user.uid);
+    } catch (error) {
+      debugPrint('Push registration failed: $error');
+    }
   }
 
   @override
@@ -52,7 +62,7 @@ class _AuthGateState extends State<AuthGate> {
         if (snapshot.connectionState == ConnectionState.waiting) {
           final existing = widget.authRepository.currentUser;
           if (existing != null) {
-            unawaited(_ensureWorkspaceBootstrapped());
+            unawaited(_ensureWorkspaceBootstrapped(existing));
             return widget.child;
           }
           return const Scaffold(
@@ -66,7 +76,7 @@ class _AuthGateState extends State<AuthGate> {
           return SignInScreen(authRepository: widget.authRepository);
         }
 
-        unawaited(_ensureWorkspaceBootstrapped());
+        unawaited(_ensureWorkspaceBootstrapped(user));
         return widget.child;
       },
     );

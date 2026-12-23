@@ -43,6 +43,8 @@ service cloud.firestore {
           && request.resource.data.bodyMd.size() <= 4000
           && request.resource.data.attachmentIds is list
           && request.resource.data.attachmentIds.size() <= 5
+          && request.resource.data.mentionIds is list
+          && request.resource.data.mentionIds.size() <= 20
           && (request.resource.data.bodyMd.size() > 0
               || request.resource.data.attachmentIds.size() > 0)
           && request.resource.data.createdAt == request.time;

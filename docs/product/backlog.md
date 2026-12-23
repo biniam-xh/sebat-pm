@@ -222,6 +222,29 @@ Members can attach images and common documents (≤10 MB each, up to 5 per messa
 
 ---
 
+### T-023 — @mentions in chat + push notifications
+- **Phase:** 1a
+- **Track:** C (+ `features/notifications/`, Cloud Functions)
+- **Status:** in_progress
+- **Depends on:** T-018
+- **PRD:** §5.4, §5.6 (notifications); shared rule "markdown + mentions + attachments"
+- **Architecture:** §4 messages `mentionIds[]`, users `fcmTokens[]`; §7 `onMention`; §8 deep links
+
+**Description**  
+Typing `@` in the composer suggests members; picking one inserts the mention. Messages store mentioned uids in `mentionIds` and the visible mention in markdown. A Cloud Function sends an FCM push to each mentioned member (not the author); tapping it opens the app on that channel.
+
+**Acceptance criteria**
+- Given the composer, when a member types `@` and part of a name, then matching members are suggested and picking one inserts `@Name`.
+- Given a sent message with mentions, when shown, then each mention is highlighted and `mentionIds` holds the mentioned uids; messages that mention me are visually marked.
+- Given a mentioned member with the app installed, when the message is sent, then they get one push notification ("Name mentioned you in #channel" + preview); the author and unmentioned members get none.
+- Given the push notification, when tapped, then the app opens Chat on that channel.
+- Given sign-in, then the device's FCM token is saved to `users/{uid}.fcmTokens`; given sign-out, then the token is removed so the next account on the device does not receive the previous account's pushes.
+
+**Out of scope**
+- `@channel` / `@here`, an in-app notification inbox, mentions in task comments (T-013), iOS push (needs Apple developer setup)
+
+---
+
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects

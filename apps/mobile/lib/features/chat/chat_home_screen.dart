@@ -35,11 +35,30 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   String? _workspaceId;
   Stream<List<Channel>>? _channels;
   String? _selectedChannelId;
+  ValueNotifier<String?>? _openRequests;
+
+  void _onOpenRequest() {
+    final id = _openRequests?.value;
+    if (id == null) return;
+    setState(() => _selectedChannelId = id);
+    _openRequests?.value = null;
+  }
+
+  @override
+  void dispose() {
+    _openRequests?.removeListener(_onOpenRequest);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scope = ChatScope.maybeOf(context);
+    if (scope?.openChannelRequests != _openRequests) {
+      _openRequests?.removeListener(_onOpenRequest);
+      _openRequests = scope?.openChannelRequests;
+      _openRequests?.addListener(_onOpenRequest);
+    }
     if (scope == null) {
       _repository = null;
       _channels = null;
@@ -53,6 +72,13 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         scope.workspaceId,
         TeamBootstrap.generalChannelName,
       );
+    }
+    // A request may have arrived before this screen existed (cold start).
+    if (_openRequests?.value != null) {
+      _selectedChannelId = _openRequests!.value;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _openRequests?.value = null;
+      });
     }
   }
 
@@ -222,6 +248,8 @@ class _ChannelPane extends StatefulWidget {
 class _ChannelPaneState extends State<_ChannelPane> {
   late final Stream<List<ChatMessage>> _messages =
       widget.repository.watchMessages(widget.channel.id);
+  late final Stream<List<ChatMember>> _members =
+      widget.repository.watchMembers();
 
   @override
   Widget build(BuildContext context) {
@@ -261,8 +289,10 @@ class _ChannelPaneState extends State<_ChannelPane> {
                 reverse: true,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount: messages.length,
-                itemBuilder: (context, i) =>
-                    _MessageTile(message: messages[messages.length - 1 - i]),
+                itemBuilder: (context, i) => _MessageTile(
+                  message: messages[messages.length - 1 - i],
+                  myUid: widget.author?.uid,
+                ),
               );
             },
           ),
@@ -273,11 +303,15 @@ class _ChannelPaneState extends State<_ChannelPane> {
           enabled: widget.author != null,
           canAttach: widget.repository.supportsAttachments,
           pickAttachments: widget.pickAttachments,
-          onSend: (body, attachments) => widget.repository.sendMessage(
+          members: _members,
+          myUid: widget.author?.uid,
+          onSend: (body, attachments, mentionIds) =>
+              widget.repository.sendMessage(
             channelId: widget.channel.id,
             bodyMd: body,
             author: widget.author!,
             attachments: attachments,
+            mentionIds: mentionIds,
           ),
         ),
       ],
@@ -286,9 +320,10 @@ class _ChannelPaneState extends State<_ChannelPane> {
 }
 
 class _MessageTile extends StatelessWidget {
-  const _MessageTile({required this.message});
+  const _MessageTile({required this.message, this.myUid});
 
   final ChatMessage message;
+  final String? myUid;
 
   @override
   Widget build(BuildContext context) {
@@ -300,7 +335,18 @@ class _MessageTile extends StatelessWidget {
         ? ''
         : TimeOfDay.fromDateTime(message.createdAt!.toLocal()).format(context);
 
-    return Padding(
+    final mentionsMe = myUid != null && message.mentionIds.contains(myUid);
+
+    return Container(
+      key: mentionsMe ? const ValueKey('mentions-me') : null,
+      decoration: mentionsMe
+          ? BoxDecoration(
+              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+              border: Border(
+                left: BorderSide(color: theme.colorScheme.primary, width: 3),
+              ),
+            )
+          : null,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,7 +372,28 @@ class _MessageTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 if (message.bodyMd.isNotEmpty)
-                  MarkdownBody(data: message.bodyMd, softLineBreak: true),
+                  MarkdownBody(
+                    data: message.bodyMd,
+                    softLineBreak: true,
+                    styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                      a: TextStyle(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onTapLink: (text, href, title) {
+                      // Mentions are not navigable yet; web links open outside.
+                      if (href == null ||
+                          href.startsWith('${MentionText.scheme}:')) {
+                        return;
+                      }
+                      final uri = Uri.tryParse(href);
+                      if (uri != null &&
+                          (uri.scheme == 'https' || uri.scheme == 'http')) {
+                        unawaited(_openExternally(context, href));
+                      }
+                    },
+                  ),
                 for (final a in message.attachments)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
@@ -349,6 +416,8 @@ class _Composer extends StatefulWidget {
     required this.enabled,
     required this.canAttach,
     required this.pickAttachments,
+    required this.members,
+    required this.myUid,
     required this.onSend,
   });
 
@@ -356,8 +425,13 @@ class _Composer extends StatefulWidget {
   final bool enabled;
   final bool canAttach;
   final Future<List<PendingAttachment>> Function() pickAttachments;
-  final Future<void> Function(String body, List<PendingAttachment> attachments)
-      onSend;
+  final Stream<List<ChatMember>> members;
+  final String? myUid;
+  final Future<void> Function(
+    String bodyMd,
+    List<PendingAttachment> attachments,
+    List<String> mentionIds,
+  ) onSend;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -368,6 +442,47 @@ class _ComposerState extends State<_Composer> {
   final _pending = <PendingAttachment>[];
   bool _sending = false;
 
+  /// Members picked from suggestions in this draft: uid -> display name.
+  final _picked = <String, String>{};
+  List<ChatMember> _members = const [];
+  StreamSubscription<List<ChatMember>>? _membersSub;
+  List<ChatMember> _suggestions = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _membersSub = widget.members.listen((m) => _members = m, onError: (_) {});
+    _controller.addListener(_updateSuggestions);
+  }
+
+  void _updateSuggestions() {
+    final cursor = _controller.selection.baseOffset;
+    final query = MentionText.activeQuery(_controller.text, cursor);
+    final next = query == null
+        ? const <ChatMember>[]
+        : MentionText.suggestions(_members, query, excludeUid: widget.myUid);
+    if (next.length != _suggestions.length ||
+        !next.every(_suggestions.contains)) {
+      setState(() => _suggestions = next);
+    }
+  }
+
+  void _pickMention(ChatMember member) {
+    final text = _controller.text;
+    final cursor = _controller.selection.baseOffset;
+    final query = MentionText.activeQuery(text, cursor);
+    if (query == null) return;
+    final start = cursor - query.length - 1; // include '@'
+    final inserted = '@${member.displayName} ';
+    final next = text.replaceRange(start, cursor, inserted);
+    _picked[member.uid] = member.displayName;
+    _controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + inserted.length),
+    );
+    setState(() => _suggestions = const []);
+  }
+
   bool get _canSend =>
       widget.enabled &&
       !_sending &&
@@ -375,6 +490,7 @@ class _ComposerState extends State<_Composer> {
 
   @override
   void dispose() {
+    _membersSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -417,13 +533,14 @@ class _ComposerState extends State<_Composer> {
     if (!_canSend) {
       return;
     }
-    final body = _controller.text;
+    final encoded = MentionText.encode(_controller.text, _picked);
     final attachments = List<PendingAttachment>.of(_pending);
     setState(() => _sending = true);
     try {
-      await widget.onSend(body, attachments);
+      await widget.onSend(encoded.bodyMd, attachments, encoded.mentionIds);
       _controller.clear();
       _pending.clear();
+      _picked.clear();
     } on ChatException catch (e) {
       _showError(e.message);
     } catch (_) {
@@ -445,6 +562,25 @@ class _ComposerState extends State<_Composer> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_suggestions.isNotEmpty)
+          Material(
+            elevation: 2,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final m in _suggestions)
+                  ListTile(
+                    dense: true,
+                    leading: CircleAvatar(
+                      radius: 14,
+                      child: Text(m.displayName[0].toUpperCase()),
+                    ),
+                    title: Text(m.displayName),
+                    onTap: () => _pickMention(m),
+                  ),
+              ],
+            ),
+          ),
         if (_sending && _pending.isNotEmpty) const LinearProgressIndicator(),
         if (_pending.isNotEmpty)
           Padding(

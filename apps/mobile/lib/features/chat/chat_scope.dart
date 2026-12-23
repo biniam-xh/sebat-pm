@@ -11,11 +11,15 @@ class ChatScope extends InheritedWidget {
     super.key,
     required this.repository,
     required this.workspaceId,
+    this.openChannelRequests,
     required super.child,
   });
 
   final ChatRepository repository;
   final String workspaceId;
+
+  /// Set to a channel id to open it (e.g. from a notification tap, T-023).
+  final ValueNotifier<String?>? openChannelRequests;
 
   static ChatScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ChatScope>();
@@ -23,5 +27,6 @@ class ChatScope extends InheritedWidget {
   @override
   bool updateShouldNotify(ChatScope oldWidget) =>
       repository != oldWidget.repository ||
-      workspaceId != oldWidget.workspaceId;
+      workspaceId != oldWidget.workspaceId ||
+      openChannelRequests != oldWidget.openChannelRequests;
 }

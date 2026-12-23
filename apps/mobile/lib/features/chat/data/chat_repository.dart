@@ -29,10 +29,14 @@ abstract class ChatRepository {
     required String bodyMd,
     required ChatAuthor author,
     List<PendingAttachment> attachments,
+    List<String> mentionIds,
   });
 
   /// Whether this repository can upload attachments.
   bool get supportsAttachments;
+
+  /// Realtime members (signed-in users) for mention suggestions (T-023).
+  Stream<List<ChatMember>> watchMembers();
 }
 
 class FirestoreChatRepository implements ChatRepository {
@@ -127,6 +131,7 @@ class FirestoreChatRepository implements ChatRepository {
     required String bodyMd,
     required ChatAuthor author,
     List<PendingAttachment> attachments = const [],
+    List<String> mentionIds = const [],
   }) async {
     final body = bodyMd.trim();
     if (body.isEmpty && attachments.isEmpty) {
@@ -208,7 +213,7 @@ class FirestoreChatRepository implements ChatRepository {
       'authorName': author.displayName,
       'attachmentIds': [for (final a in uploaded) a.id],
       'attachments': [for (final a in uploaded) a.toMap()],
-      'mentionIds': const <String>[],
+      'mentionIds': mentionIds.toSet().take(MentionText.maxMentions).toList(),
       'createdAt': FieldValue.serverTimestamp(),
     });
     try {
@@ -238,6 +243,21 @@ class FirestoreChatRepository implements ChatRepository {
     }
   }
 
+  @override
+  Stream<List<ChatMember>> watchMembers() {
+    return _db.collection('users').snapshots().map((snap) {
+      final members = <ChatMember>[];
+      for (final doc in snap.docs) {
+        final name = (doc.data()['displayName'] as String?)?.trim();
+        if (name != null && name.isNotEmpty) {
+          members.add(ChatMember(uid: doc.id, displayName: name));
+        }
+      }
+      members.sort((a, b) => a.displayName.compareTo(b.displayName));
+      return members;
+    });
+  }
+
   Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
     return Channel(
@@ -263,6 +283,10 @@ class FirestoreChatRepository implements ChatRepository {
       attachments: [
         for (final raw in (data['attachments'] as List?) ?? const [])
           ?MessageAttachment.fromMap(raw),
+      ],
+      mentionIds: [
+        for (final id in (data['mentionIds'] as List?) ?? const [])
+          if (id is String) id,
       ],
     );
   }

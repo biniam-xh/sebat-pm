@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:sebatpm/app/app_mode.dart';
 import 'package:sebatpm/features/auth/auth_scope.dart';
 import 'package:sebatpm/features/chat/chat_home_screen.dart';
+import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
+import 'package:sebatpm/features/notifications/notifications_scope.dart';
 import 'package:sebatpm/features/projects/projects_home_screen.dart';
 
 /// Dual-mode shell: Chat (default) | Projects.
@@ -21,6 +23,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late AppMode _mode;
+  ValueNotifier<String?>? _openRequests;
 
   @override
   void initState() {
@@ -28,11 +31,38 @@ class _AppShellState extends State<AppShell> {
     _mode = widget.initialMode;
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final requests = ChatScope.maybeOf(context)?.openChannelRequests;
+    if (requests != _openRequests) {
+      _openRequests?.removeListener(_onOpenRequest);
+      _openRequests = requests?..addListener(_onOpenRequest);
+      // Cold start from a notification: show Chat on the first frame.
+      if (requests?.value != null) _mode = AppMode.chat;
+    }
+  }
+
+  @override
+  void dispose() {
+    _openRequests?.removeListener(_onOpenRequest);
+    super.dispose();
+  }
+
+  /// A notification tap opens a channel: make sure Chat is showing.
+  void _onOpenRequest() {
+    if (_openRequests?.value != null && _mode != AppMode.chat) {
+      setState(() => _mode = AppMode.chat);
+    }
+  }
+
   Future<void> _signOut() async {
     final auth = AuthScope.maybeOf(context);
     if (auth == null) {
       return;
     }
+    // Unregister while still signed in, so the token write is allowed.
+    await NotificationsScope.maybeOf(context)?.unregister();
     await auth.signOut();
   }
 
