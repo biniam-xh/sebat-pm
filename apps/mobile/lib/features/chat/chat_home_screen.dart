@@ -9,6 +9,7 @@ import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
+import 'package:sebatpm/features/chat/person_avatar.dart';
 
 /// Chat mode: realtime channels (T-014) and messages + composer (T-018).
 ///
@@ -35,6 +36,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   String? _workspaceId;
   Stream<List<Channel>>? _channels;
   String? _selectedChannelId;
+  bool _sidebarOpen = false;
   ValueNotifier<String?>? _openRequests;
 
   void _onOpenRequest() {
@@ -100,7 +102,10 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
       ),
     );
     if (created != null && mounted) {
-      setState(() => _selectedChannelId = created.id);
+      setState(() {
+        _selectedChannelId = created.id;
+        _sidebarOpen = false;
+      });
     }
   }
 
@@ -121,37 +126,77 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
           if (c.id == _selectedChannelId) selected = c;
         }
 
+        final theme = Theme.of(context);
         return Row(
           children: [
-            SizedBox(
-              width: 140,
-              child: _ChannelSidebar(
-                channels: channels,
-                loading: !snapshot.hasData && !snapshot.hasError,
-                error: snapshot.hasError,
-                selectedId: _selectedChannelId,
-                canCreate: widget.author != null,
-                onSelect: (c) => setState(() => _selectedChannelId = c.id),
-                onCreate: _createChannel,
+            // Collapsed by default so the conversation gets the full width.
+            if (_sidebarOpen) ...[
+              SizedBox(
+                width: 160,
+                child: _ChannelSidebar(
+                  channels: channels,
+                  loading: !snapshot.hasData && !snapshot.hasError,
+                  error: snapshot.hasError,
+                  selectedId: _selectedChannelId,
+                  canCreate: widget.author != null,
+                  onSelect: (c) => setState(() {
+                    _selectedChannelId = c.id;
+                    _sidebarOpen = false;
+                  }),
+                  onCreate: _createChannel,
+                ),
               ),
-            ),
-            const VerticalDivider(width: 1),
+              const VerticalDivider(width: 1),
+            ],
             Expanded(
-              child: selected == null
-                  ? Center(
-                      child: Text(
-                        snapshot.hasData
-                            ? 'Select a channel.'
-                            : 'Loading channels…',
-                      ),
-                    )
-                  : _ChannelPane(
-                      key: ValueKey(selected.id),
-                      channel: selected,
-                      repository: repository,
-                      author: widget.author,
-                      pickAttachments: widget.pickAttachments,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: _sidebarOpen
+                              ? 'Hide channels'
+                              : 'Show channels',
+                          icon: Icon(
+                            _sidebarOpen ? Icons.menu_open : Icons.menu,
+                          ),
+                          onPressed: () =>
+                              setState(() => _sidebarOpen = !_sidebarOpen),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            selected == null ? 'Channels' : '#${selected.name}',
+                            style: theme.textTheme.titleMedium,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: selected == null
+                        ? Center(
+                            child: Text(
+                              snapshot.hasData
+                                  ? 'Select a channel.'
+                                  : 'Loading channels…',
+                            ),
+                          )
+                        : _ChannelPane(
+                            key: ValueKey(selected.id),
+                            channel: selected,
+                            repository: repository,
+                            author: widget.author,
+                            pickAttachments: widget.pickAttachments,
+                          ),
+                  ),
+                ],
+              ),
             ),
           ],
         );
@@ -246,10 +291,10 @@ class _ChannelPane extends StatefulWidget {
 }
 
 class _ChannelPaneState extends State<_ChannelPane> {
-  late final Stream<List<ChatMessage>> _messages =
-      widget.repository.watchMessages(widget.channel.id);
-  late final Stream<List<ChatMember>> _members =
-      widget.repository.watchMembers();
+  late final Stream<List<ChatMessage>> _messages = widget.repository
+      .watchMessages(widget.channel.id);
+  late final Stream<List<ChatMember>> _members = widget.repository
+      .watchMembers();
 
   @override
   Widget build(BuildContext context) {
@@ -257,14 +302,6 @@ class _ChannelPaneState extends State<_ChannelPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text(
-            '#${widget.channel.name}',
-            style: theme.textTheme.titleMedium,
-          ),
-        ),
-        const Divider(height: 1),
         Expanded(
           child: StreamBuilder<List<ChatMessage>>(
             stream: _messages,
@@ -307,12 +344,12 @@ class _ChannelPaneState extends State<_ChannelPane> {
           myUid: widget.author?.uid,
           onSend: (body, attachments, mentionIds) =>
               widget.repository.sendMessage(
-            channelId: widget.channel.id,
-            bodyMd: body,
-            author: widget.author!,
-            attachments: attachments,
-            mentionIds: mentionIds,
-          ),
+                channelId: widget.channel.id,
+                bodyMd: body,
+                author: widget.author!,
+                attachments: attachments,
+                mentionIds: mentionIds,
+              ),
         ),
       ],
     );
@@ -351,7 +388,7 @@ class _MessageTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(radius: 16, child: Text(name[0].toUpperCase())),
+          PersonAvatar(uid: message.authorId, name: name),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -431,7 +468,8 @@ class _Composer extends StatefulWidget {
     String bodyMd,
     List<PendingAttachment> attachments,
     List<String> mentionIds,
-  ) onSend;
+  )
+  onSend;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -552,8 +590,9 @@ class _ComposerState extends State<_Composer> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -571,9 +610,10 @@ class _ComposerState extends State<_Composer> {
                 for (final m in _suggestions)
                   ListTile(
                     dense: true,
-                    leading: CircleAvatar(
+                    leading: PersonAvatar(
+                      uid: m.uid,
+                      name: m.displayName,
                       radius: 14,
-                      child: Text(m.displayName[0].toUpperCase()),
                     ),
                     title: Text(m.displayName),
                     onTap: () => _pickMention(m),
@@ -609,44 +649,50 @@ class _ComposerState extends State<_Composer> {
               ],
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.canAttach)
-                IconButton(
-                  tooltip: 'Attach',
-                  onPressed: widget.enabled && !_sending ? _attach : null,
-                  icon: const Icon(Icons.attach_file),
-                ),
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  enabled: widget.enabled,
-                  minLines: 1,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: 'Message #${widget.channel.name}',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
+        // Keep the input clear of the gesture/home bar on edge-to-edge phones.
+        SafeArea(
+          top: false,
+          left: false,
+          right: false,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (widget.canAttach)
+                  IconButton(
+                    tooltip: 'Attach',
+                    onPressed: widget.enabled && !_sending ? _attach : null,
+                    icon: const Icon(Icons.attach_file),
+                  ),
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    enabled: widget.enabled,
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: 'Message #${widget.channel.name}',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: 'Send',
-                onPressed: _canSend ? _send : null,
-                icon: _sending
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send),
-              ),
-            ],
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: 'Send',
+                  onPressed: _canSend ? _send : null,
+                  icon: _sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -729,9 +775,7 @@ class _ImageViewer extends StatelessWidget {
         ],
       ),
       body: Center(
-        child: InteractiveViewer(
-          child: Image.network(attachment.downloadUrl),
-        ),
+        child: InteractiveViewer(child: Image.network(attachment.downloadUrl)),
       ),
     );
   }

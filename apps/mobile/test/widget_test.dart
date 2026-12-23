@@ -37,7 +37,7 @@ void main() {
 
     expect(find.text('SebatPM'), findsOneWidget);
     expect(find.text('#general'), findsWidgets);
-    expect(find.text('Channels'), findsOneWidget);
+    expect(find.byTooltip('Show channels'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
     expect(find.byTooltip('Sign out'), findsOneWidget);
   });
