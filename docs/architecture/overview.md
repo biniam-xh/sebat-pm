@@ -78,7 +78,8 @@ channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per wo
   workspaceId, name, type: general | custom | standup,
   projectId?, createdBy, createdAt
   messages/{messageId}
-    bodyMd, authorId, authorName (denormalized at send), attachmentIds[], mentionIds[],
+    bodyMd, authorId, authorName (denormalized at send), attachmentIds[],
+    attachments[] ({id, name, mimeType, sizeBytes, storagePath, downloadUrl}, denormalized), mentionIds[],
     taskRef?: { taskId, title, status },
     boardEvent?: { projectId, taskId, fromStatus?, toStatus? },
     standupRunId?, createdAt
@@ -108,7 +109,7 @@ projects/{projectId}
       bodyMd, authorId, attachmentIds[], mentionIds[], createdAt
 
 attachments/{attachmentId}
-  storagePath, mimeType, sizeBytes, uploadedBy, createdAt
+  storagePath, name, mimeType, sizeBytes, uploadedBy, channelId?, messageId?, createdAt
 ```
 
 Seed: ensure a default workspace named `Sebat` exists, then create a channel with `type == general` (`#general`) in that workspace. A later phase may add `#standup` as a bot-owned channel for the same workspace. The startup bootstrap should avoid creating duplicate default workspaces.

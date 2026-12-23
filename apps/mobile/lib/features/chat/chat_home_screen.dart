@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/chat/chat_scope.dart';
+import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
 
@@ -12,10 +14,17 @@ import 'package:sebatpm/features/chat/data/chat_repository.dart';
 ///
 /// Must not import `features/projects`.
 class ChatHomeScreen extends StatefulWidget {
-  const ChatHomeScreen({super.key, this.author});
+  const ChatHomeScreen({
+    super.key,
+    this.author,
+    this.pickAttachments = pickAttachmentsFromDevice,
+  });
 
   /// Signed-in sender; null disables creating channels and sending.
   final ChatAuthor? author;
+
+  /// Opens a file picker; injectable for tests.
+  final Future<List<PendingAttachment>> Function() pickAttachments;
 
   @override
   State<ChatHomeScreen> createState() => _ChatHomeScreenState();
@@ -115,6 +124,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                       channel: selected,
                       repository: repository,
                       author: widget.author,
+                      pickAttachments: widget.pickAttachments,
                     ),
             ),
           ],
@@ -197,11 +207,13 @@ class _ChannelPane extends StatefulWidget {
     required this.channel,
     required this.repository,
     required this.author,
+    required this.pickAttachments,
   });
 
   final Channel channel;
   final ChatRepository repository;
   final ChatAuthor? author;
+  final Future<List<PendingAttachment>> Function() pickAttachments;
 
   @override
   State<_ChannelPane> createState() => _ChannelPaneState();
@@ -259,10 +271,13 @@ class _ChannelPaneState extends State<_ChannelPane> {
         _Composer(
           channel: widget.channel,
           enabled: widget.author != null,
-          onSend: (body) => widget.repository.sendMessage(
+          canAttach: widget.repository.supportsAttachments,
+          pickAttachments: widget.pickAttachments,
+          onSend: (body, attachments) => widget.repository.sendMessage(
             channelId: widget.channel.id,
             bodyMd: body,
             author: widget.author!,
+            attachments: attachments,
           ),
         ),
       ],
@@ -310,7 +325,15 @@ class _MessageTile extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                MarkdownBody(data: message.bodyMd, softLineBreak: true),
+                if (message.bodyMd.isNotEmpty)
+                  MarkdownBody(data: message.bodyMd, softLineBreak: true),
+                for (final a in message.attachments)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: a.isImage
+                        ? _ImageAttachment(attachment: a)
+                        : _FileAttachment(attachment: a),
+                  ),
               ],
             ),
           ),
@@ -324,12 +347,17 @@ class _Composer extends StatefulWidget {
   const _Composer({
     required this.channel,
     required this.enabled,
+    required this.canAttach,
+    required this.pickAttachments,
     required this.onSend,
   });
 
   final Channel channel;
   final bool enabled;
-  final Future<void> Function(String body) onSend;
+  final bool canAttach;
+  final Future<List<PendingAttachment>> Function() pickAttachments;
+  final Future<void> Function(String body, List<PendingAttachment> attachments)
+      onSend;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -337,10 +365,13 @@ class _Composer extends StatefulWidget {
 
 class _ComposerState extends State<_Composer> {
   final _controller = TextEditingController();
+  final _pending = <PendingAttachment>[];
   bool _sending = false;
 
   bool get _canSend =>
-      widget.enabled && !_sending && _controller.text.trim().isNotEmpty;
+      widget.enabled &&
+      !_sending &&
+      (_controller.text.trim().isNotEmpty || _pending.isNotEmpty);
 
   @override
   void dispose() {
@@ -348,15 +379,51 @@ class _ComposerState extends State<_Composer> {
     super.dispose();
   }
 
+  Future<void> _attach() async {
+    final List<PendingAttachment> picked;
+    try {
+      picked = await widget.pickAttachments();
+    } catch (_) {
+      _showError("Couldn't open the file picker.");
+      return;
+    }
+    if (!mounted || picked.isEmpty) return;
+
+    final errors = <String>[];
+    final accepted = <PendingAttachment>[];
+    for (final a in picked) {
+      final error = AttachmentRules.validate(
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+      );
+      if (error != null) {
+        errors.add(error);
+      } else if (_pending.length + accepted.length >=
+          AttachmentRules.maxPerMessage) {
+        errors.add(
+          'Attach at most ${AttachmentRules.maxPerMessage} files per message.',
+        );
+        break;
+      } else {
+        accepted.add(a);
+      }
+    }
+    setState(() => _pending.addAll(accepted));
+    if (errors.isNotEmpty) _showError(errors.join('\n'));
+  }
+
   Future<void> _send() async {
     if (!_canSend) {
       return;
     }
     final body = _controller.text;
+    final attachments = List<PendingAttachment>.of(_pending);
     setState(() => _sending = true);
     try {
-      await widget.onSend(body);
+      await widget.onSend(body, attachments);
       _controller.clear();
+      _pending.clear();
     } on ChatException catch (e) {
       _showError(e.message);
     } catch (_) {
@@ -374,38 +441,185 @@ class _ComposerState extends State<_Composer> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _controller,
-              enabled: widget.enabled,
-              minLines: 1,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'Message #${widget.channel.name}',
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_sending && _pending.isNotEmpty) const LinearProgressIndicator(),
+        if (_pending.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final a in _pending)
+                  InputChip(
+                    avatar: Icon(
+                      AttachmentRules.isImage(a.mimeType)
+                          ? Icons.image_outlined
+                          : Icons.insert_drive_file_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      '${a.name} · ${AttachmentRules.formatSize(a.sizeBytes)}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    deleteButtonTooltipMessage: 'Remove ${a.name}',
+                    onDeleted: _sending
+                        ? null
+                        : () => setState(() => _pending.remove(a)),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          IconButton.filled(
-            tooltip: 'Send',
-            onPressed: _canSend ? _send : null,
-            icon: _sending
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.send),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (widget.canAttach)
+                IconButton(
+                  tooltip: 'Attach',
+                  onPressed: widget.enabled && !_sending ? _attach : null,
+                  icon: const Icon(Icons.attach_file),
+                ),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  enabled: widget.enabled,
+                  minLines: 1,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Message #${widget.channel.name}',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                tooltip: 'Send',
+                onPressed: _canSend ? _send : null,
+                icon: _sending
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _openExternally(BuildContext context, String url) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ok = await launchUrl(
+    Uri.parse(url),
+    mode: LaunchMode.externalApplication,
+  );
+  if (!ok) {
+    messenger?.showSnackBar(
+      const SnackBar(content: Text("Couldn't open the file.")),
+    );
+  }
+}
+
+class _ImageAttachment extends StatelessWidget {
+  const _ImageAttachment({required this.attachment});
+
+  final MessageAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Image ${attachment.name}',
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => _ImageViewer(attachment: attachment),
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 200),
+            child: Image.network(
+              attachment.downloadUrl,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, progress) => progress == null
+                  ? child
+                  : const SizedBox(
+                      height: 120,
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+              errorBuilder: (context, error, stack) =>
+                  _FileAttachment(attachment: attachment),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ImageViewer extends StatelessWidget {
+  const _ImageViewer({required this.attachment});
+
+  final MessageAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(attachment.name, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'Open in another app',
+            icon: const Icon(Icons.open_in_new),
+            onPressed: () => _openExternally(context, attachment.downloadUrl),
           ),
         ],
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          child: Image.network(attachment.downloadUrl),
+        ),
+      ),
+    );
+  }
+}
+
+class _FileAttachment extends StatelessWidget {
+  const _FileAttachment({required this.attachment});
+
+  final MessageAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ActionChip(
+        avatar: const Icon(Icons.insert_drive_file_outlined, size: 18),
+        label: Text(
+          '${attachment.name} · ${AttachmentRules.formatSize(attachment.sizeBytes)}',
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium,
+        ),
+        tooltip: 'Open ${attachment.name}',
+        onPressed: () => _openExternally(context, attachment.downloadUrl),
       ),
     );
   }

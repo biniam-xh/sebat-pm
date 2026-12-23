@@ -1,0 +1,38 @@
+rules_version = '2';
+
+// Storage rules (architecture §5): signed-in users only, 10 MB per file,
+// images and common documents. Keep the type list in sync with
+// AttachmentRules in apps/mobile/lib/features/chat/data/chat_models.dart.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function allowedType() {
+      return request.resource.contentType.matches('image/(png|jpeg|gif|webp|heic|heif|bmp)')
+        || request.resource.contentType in [
+          'application/pdf',
+          'text/plain',
+          'text/csv',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.ms-excel',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.ms-powerpoint',
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'application/zip'
+        ];
+    }
+
+    // Chat attachments (T-022): write-once, readable by signed-in members.
+    match /channels/{channelId}/{messageId}/{attachmentId}/{fileName} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && allowedType();
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

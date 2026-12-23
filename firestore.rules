@@ -36,21 +36,35 @@ service cloud.firestore {
       // Messages (T-018): append-only, authored as yourself.
       match /messages/{messageId} {
         allow read: if signedIn();
+        // Text, attachments (T-022, at most 5), or both.
         allow create: if signedIn()
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.bodyMd is string
-          && request.resource.data.bodyMd.size() > 0
           && request.resource.data.bodyMd.size() <= 4000
+          && request.resource.data.attachmentIds is list
+          && request.resource.data.attachmentIds.size() <= 5
+          && (request.resource.data.bodyMd.size() > 0
+              || request.resource.data.attachmentIds.size() > 0)
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    // Attachment metadata (T-022): written once by the uploader.
+    match /attachments/{attachmentId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uploadedBy == request.auth.uid
+        && request.resource.data.sizeBytes is int
+        && request.resource.data.sizeBytes <= 10 * 1024 * 1024;
+      allow update, delete: if false;
     }
 
     // Everything else (workspaces, projects, ...). Excludes collections with
     // their own rules above, because overlapping matches are OR'd.
     match /{collection}/{document=**} {
       allow read, write: if signedIn()
-        && !(collection in ['users', 'channels']);
+        && !(collection in ['users', 'channels', 'attachments']);
     }
   }
 }

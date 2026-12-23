@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:sebatpm/data/team/team_bootstrap.dart';
+import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 
 /// Chat persistence boundary (Track C).
@@ -20,21 +21,31 @@ abstract class ChatRepository {
   /// Realtime messages of a channel, oldest first (most recent [limit]).
   Stream<List<ChatMessage>> watchMessages(String channelId, {int limit});
 
-  /// Sends a markdown message. Throws [ChatException] for an empty body.
+  /// Sends a markdown message with optional attachments. Throws
+  /// [ChatException] when there is neither text nor an attachment, or when an
+  /// attachment breaks [AttachmentRules].
   Future<void> sendMessage({
     required String channelId,
     required String bodyMd,
     required ChatAuthor author,
+    List<PendingAttachment> attachments,
   });
+
+  /// Whether this repository can upload attachments.
+  bool get supportsAttachments;
 }
 
 class FirestoreChatRepository implements ChatRepository {
-  FirestoreChatRepository(this._db);
+  FirestoreChatRepository(this._db, {this._storage});
 
   static const maxMessageLength = 4000;
   static const defaultMessageLimit = 100;
 
   final FirebaseFirestore _db;
+  final AttachmentStorage? _storage;
+
+  @override
+  bool get supportsAttachments => _storage != null;
 
   CollectionReference<Map<String, dynamic>> get _channels =>
       _db.collection('channels');
@@ -115,9 +126,10 @@ class FirestoreChatRepository implements ChatRepository {
     required String channelId,
     required String bodyMd,
     required ChatAuthor author,
+    List<PendingAttachment> attachments = const [],
   }) async {
     final body = bodyMd.trim();
-    if (body.isEmpty) {
+    if (body.isEmpty && attachments.isEmpty) {
       throw const ChatException('Message is empty.');
     }
     if (body.length > maxMessageLength) {
@@ -125,15 +137,76 @@ class FirestoreChatRepository implements ChatRepository {
         'Message is too long (max $maxMessageLength characters).',
       );
     }
+    if (attachments.length > AttachmentRules.maxPerMessage) {
+      throw const ChatException(
+        'Attach at most ${AttachmentRules.maxPerMessage} files per message.',
+      );
+    }
+    for (final a in attachments) {
+      final error = AttachmentRules.validate(
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+      );
+      if (error != null) throw ChatException(error);
+    }
+    final storage = _storage;
+    if (attachments.isNotEmpty && storage == null) {
+      throw const ChatException('Attachments are not available.');
+    }
 
-    await _channels.doc(channelId).collection('messages').add({
+    final messageRef = _channels.doc(channelId).collection('messages').doc();
+    final uploaded = <MessageAttachment>[];
+    for (final a in attachments) {
+      final bytes = await a.readBytes();
+      // Re-check the real size; the picker's reported size can be stale.
+      if (bytes.length > AttachmentRules.maxBytes) {
+        throw ChatException('${a.name} is larger than 10 MB.');
+      }
+      final attachmentId = _db.collection('attachments').doc().id;
+      final path = 'channels/$channelId/${messageRef.id}/$attachmentId/'
+          '${AttachmentRules.safeFileName(a.name)}';
+      final url = await storage!.upload(
+        path: path,
+        bytes: bytes,
+        contentType: a.mimeType,
+      );
+      uploaded.add(
+        MessageAttachment(
+          id: attachmentId,
+          name: a.name,
+          mimeType: a.mimeType,
+          sizeBytes: bytes.length,
+          storagePath: path,
+          downloadUrl: url,
+        ),
+      );
+    }
+
+    // Attachment metadata and the message land together or not at all.
+    final batch = _db.batch();
+    for (final a in uploaded) {
+      batch.set(_db.collection('attachments').doc(a.id), {
+        'storagePath': a.storagePath,
+        'name': a.name,
+        'mimeType': a.mimeType,
+        'sizeBytes': a.sizeBytes,
+        'uploadedBy': author.uid,
+        'channelId': channelId,
+        'messageId': messageRef.id,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    batch.set(messageRef, {
       'bodyMd': body,
       'authorId': author.uid,
       'authorName': author.displayName,
-      'attachmentIds': const <String>[],
+      'attachmentIds': [for (final a in uploaded) a.id],
+      'attachments': [for (final a in uploaded) a.toMap()],
       'mentionIds': const <String>[],
       'createdAt': FieldValue.serverTimestamp(),
     });
+    await batch.commit();
   }
 
   Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -158,6 +231,10 @@ class FirestoreChatRepository implements ChatRepository {
       // A just-sent message has no server timestamp until the write is acked;
       // show "now" meanwhile (the SDK already orders it as the newest).
       createdAt: createdAt is Timestamp ? createdAt.toDate() : DateTime.now(),
+      attachments: [
+        for (final raw in (data['attachments'] as List?) ?? const [])
+          ?MessageAttachment.fromMap(raw),
+      ],
     );
   }
 }

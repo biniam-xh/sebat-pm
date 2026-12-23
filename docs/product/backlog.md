@@ -199,6 +199,29 @@ Send/receive markdown messages in a channel with realtime updates. Attachments a
 
 ---
 
+### T-022 — Attachments in channel messages
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-018
+- **PRD:** §5.4 (realtime markdown messages + attachments)
+- **Architecture:** §4 `attachments`, messages `attachmentIds[]`; §5 Storage layout + limits
+
+**Description**  
+Members can attach images and common documents (≤10 MB each, up to 5 per message) to channel messages. Files go to Storage under `channels/{channelId}/{messageId}/{attachmentId}/`, metadata to `attachments/{attachmentId}`, and the message lists them. Images show inline; other files show as a tappable chip that opens the file.
+
+**Acceptance criteria**
+- Given the composer, when a member picks an image or document ≤10 MB and sends, then the message appears for all members with the attachment (image inline; other files as name + size chip).
+- Given a file over 10 MB or of a disallowed type, when picked, then it is rejected with a clear message and nothing is uploaded.
+- Given attachments and no text, when sent, then the message is accepted (text-only empty messages are still rejected).
+- Given an attachment chip or image, when tapped, then the file opens.
+- Given Storage and Firestore rules, when an unauthenticated client or a >10 MB upload is attempted, then it is denied.
+
+**Out of scope**
+- Video/audio playback, image editing, deleting attachments, task attachments (T-013)
+
+---
+
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects
