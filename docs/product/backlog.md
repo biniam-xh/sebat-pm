@@ -225,7 +225,7 @@ Members can attach images and common documents (≤10 MB each, up to 5 per messa
 ### T-023 — @mentions in chat + push notifications
 - **Phase:** 1a
 - **Track:** C (+ `features/notifications/`, Cloud Functions)
-- **Status:** in_progress
+- **Status:** done
 - **Depends on:** T-018
 - **PRD:** §5.4, §5.6 (notifications); shared rule "markdown + mentions + attachments"
 - **Architecture:** §4 messages `mentionIds[]`, users `fcmTokens[]`; §7 `onMention`; §8 deep links
