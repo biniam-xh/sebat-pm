@@ -202,7 +202,7 @@ Send/receive markdown messages in a channel with realtime updates. Attachments a
 ### T-022 — Attachments in channel messages
 - **Phase:** 1a
 - **Track:** C
-- **Status:** in_review
+- **Status:** done
 - **Depends on:** T-018
 - **PRD:** §5.4 (realtime markdown messages + attachments)
 - **Architecture:** §4 `attachments`, messages `attachmentIds[]`; §5 Storage layout + limits
