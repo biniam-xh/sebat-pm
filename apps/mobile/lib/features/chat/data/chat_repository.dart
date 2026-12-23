@@ -166,11 +166,16 @@ class FirestoreChatRepository implements ChatRepository {
       final attachmentId = _db.collection('attachments').doc().id;
       final path = 'channels/$channelId/${messageRef.id}/$attachmentId/'
           '${AttachmentRules.safeFileName(a.name)}';
-      final url = await storage!.upload(
-        path: path,
-        bytes: bytes,
-        contentType: a.mimeType,
-      );
+      final String url;
+      try {
+        url = await storage!.upload(
+          path: path,
+          bytes: bytes,
+          contentType: a.mimeType,
+        );
+      } on FirebaseException catch (e) {
+        throw ChatException(_uploadError(a.name, e.code));
+      }
       uploaded.add(
         MessageAttachment(
           id: attachmentId,
@@ -206,7 +211,31 @@ class FirestoreChatRepository implements ChatRepository {
       'mentionIds': const <String>[],
       'createdAt': FieldValue.serverTimestamp(),
     });
-    await batch.commit();
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      throw ChatException(
+        e.code == 'permission-denied'
+            ? 'The server refused this message.'
+            : "Couldn't send the message (${e.code}). Try again.",
+      );
+    }
+  }
+
+  /// User-facing text for Firebase Storage error codes.
+  static String _uploadError(String fileName, String code) {
+    switch (code) {
+      case 'unauthorized':
+      case 'unauthenticated':
+        return 'Upload of $fileName was refused. Check the file type and size.';
+      case 'retry-limit-exceeded':
+      case 'canceled':
+        return 'Upload of $fileName failed. Check your connection and try again.';
+      case 'quota-exceeded':
+        return 'Storage is full. Ask an admin to free up space.';
+      default:
+        return "Couldn't upload $fileName ($code). Try again.";
+    }
   }
 
   Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {

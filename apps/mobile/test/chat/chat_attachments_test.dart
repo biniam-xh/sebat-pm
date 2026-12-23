@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -187,6 +188,31 @@ void main() {
       expect(storage.uploads, isEmpty);
     });
 
+    test('a refused upload surfaces a clear message and stores nothing',
+        () async {
+      final refusing = FirestoreChatRepository(
+        db,
+        storage: _RefusingStorage(),
+      );
+      await expectLater(
+        refusing.sendMessage(
+          channelId: general,
+          bodyMd: 'x',
+          author: me,
+          attachments: [file('a.png', 'image/png', 10)],
+        ),
+        throwsA(
+          isA<ChatException>().having(
+            (e) => e.message,
+            'message',
+            'Upload of a.png was refused. Check the file type and size.',
+          ),
+        ),
+      );
+      expect(await repo.watchMessages(general).first, isEmpty);
+      expect((await db.collection('attachments').get()).docs, isEmpty);
+    });
+
     test('without storage, attachments are unavailable', () async {
       final noStorage = FirestoreChatRepository(db);
       expect(noStorage.supportsAttachments, isFalse);
@@ -282,4 +308,14 @@ void main() {
       expect(tester.widget<IconButton>(send).onPressed, isNull);
     });
   });
+}
+
+class _RefusingStorage implements AttachmentStorage {
+  @override
+  Future<String> upload({
+    required String path,
+    required Uint8List bytes,
+    required String contentType,
+  }) =>
+      throw FirebaseException(plugin: 'firebase_storage', code: 'unauthorized');
 }
