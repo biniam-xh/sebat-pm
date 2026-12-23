@@ -119,7 +119,7 @@ Implement Google Sign-In, sign-out, and basic session restore into the dual-mode
 ### T-005 — Default workspace bootstrap + seed `#general`
 - **Phase:** 0
 - **Track:** S
-- **Status:** in_review
+- **Status:** done
 - **Depends on:** T-004
 - **PRD:** §5.1, §5.4, Epic A
 - **Architecture:** §4 workspaces/channels; §7 `ensureDefaultWorkspace`
@@ -158,7 +158,7 @@ Parked: owner/admin invites while tenancy is a single shared team.
 ### T-014 — Channel list, create channel, open `#general`
 - **Phase:** 1a
 - **Track:** C
-- **Status:** in_review
+- **Status:** done
 - **Depends on:** T-005
 - **PRD:** §5.4, Epic B
 - **Architecture:** §4 channels
@@ -180,7 +180,7 @@ Chat mode: list the workspace's channels in realtime (including seeded `#general
 ### T-018 — Realtime channel messages + composer
 - **Phase:** 1a
 - **Track:** C
-- **Status:** in_review
+- **Status:** done
 - **Depends on:** T-014
 - **PRD:** §5.4, Epic B
 - **Architecture:** §4 messages; §8 realtime
