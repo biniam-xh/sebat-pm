@@ -26,6 +26,10 @@ abstract class ProjectsRepository {
   /// Whether board moves are posted to the linked channel (T-020).
   Future<void> setPostBoardEvents(String projectId, bool enabled);
 
+  /// Sets the board's columns (T-025). Throws [ProjectsException] for fewer
+  /// than [BoardColumns.minCount], or when a removed column still has tasks.
+  Future<void> setColumns(String projectId, List<TaskStatus> columns);
+
   Stream<List<Epic>> watchEpics(String projectId);
   Future<Epic> createEpic(
     String projectId, {
@@ -209,6 +213,37 @@ class FirestoreProjectsRepository implements ProjectsRepository {
         'postBoardEvents': enabled,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  @override
+  Future<void> setColumns(String projectId, List<TaskStatus> columns) async {
+    final keep = {...columns};
+    if (keep.length < BoardColumns.minCount) {
+      throw const ProjectsException(
+        'Keep at least ${BoardColumns.minCount} columns.',
+      );
+    }
+    for (final s in TaskStatus.values.where((s) => !keep.contains(s))) {
+      final inUse = await _projects
+          .doc(projectId)
+          .collection('tasks')
+          .where('status', isEqualTo: s.wireName)
+          .where('archived', isEqualTo: false)
+          .limit(1)
+          .get();
+      if (inUse.docs.isNotEmpty) {
+        throw ProjectsException(
+          '${s.label} still has tasks. Move them to another column first.',
+        );
+      }
+    }
+    await _projects.doc(projectId).update({
+      'columns': [
+        for (final s in TaskStatus.values)
+          if (keep.contains(s)) s.wireName,
+      ],
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   // ---- Epics ------------------------------------------------------------
 
@@ -604,6 +639,7 @@ class FirestoreProjectsRepository implements ProjectsRepository {
     channelId: d['channelId'] as String?,
     channelName: d['channelName'] as String?,
     postBoardEvents: d['postBoardEvents'] as bool? ?? true,
+    columns: BoardColumns.parse(d['columns']),
     createdBy: d['createdBy'] as String?,
     createdAt: _time(d['createdAt']),
   );

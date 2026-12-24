@@ -66,6 +66,11 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
         _tags.addAll(task.tagIds);
       }
     }
+    // A new task starts in a column the board actually shows (T-025).
+    final columns = data?.project?.columns;
+    if (_isNew && columns != null && !columns.contains(_status)) {
+      _status = columns.first;
+    }
     if (mounted) setState(() {});
   }
 
@@ -210,7 +215,9 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final s in TaskStatus.values)
+                      for (final s
+                          in data.project?.statusChoices(_status) ??
+                              TaskStatus.values)
                         ChoiceChip(
                           label: Text(s.label),
                           selected: _status == s,

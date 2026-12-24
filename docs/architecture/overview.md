@@ -97,6 +97,7 @@ standupRuns/{workspaceId}_{YYYY-MM-DD}   # written only by standupTick
 projects/{projectId}
   workspaceId, name, description, archived, createdBy,
   channelId?, channelName? (denormalized, T-021), postBoardEvents (default true, T-020),
+  columns[]? (status wire names shown on the board, 2-5, default all; T-025),
   createdAt, updatedAt
   epics/{epicId}
     title, description, color, createdAt

@@ -91,7 +91,11 @@ service cloud.firestore {
           && d.archived is bool
           && (!('postBoardEvents' in d) || d.postBoardEvents is bool)
           && (!('channelId' in d) || d.channelId is string)
-          && (!('channelName' in d) || d.channelName is string);
+          && (!('channelName' in d) || d.channelName is string)
+          // T-025: board columns, 2-5 status wire names.
+          && (!('columns' in d) || (d.columns is list
+              && d.columns.size() >= 2 && d.columns.size() <= 5
+              && d.columns.hasOnly(['backlog', 'ready', 'in_progress', 'in_review', 'done'])));
       }
 
       allow read: if signedIn();

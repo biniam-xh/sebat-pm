@@ -162,6 +162,22 @@ class _ProjectBoardScreenState extends State<ProjectBoardScreen> {
         );
       case 'link':
         await showLinkChannelSheet(context, scope: scope, project: project);
+      case 'columns':
+        final counts = <TaskStatus, int>{};
+        for (final t in _data?.tasks ?? const <Task>[]) {
+          counts[t.status] = (counts[t.status] ?? 0) + 1;
+        }
+        final picked = await showBoardColumnsDialog(
+          context,
+          current: project.columns,
+          taskCounts: counts,
+        );
+        if (picked == null) return;
+        try {
+          await scope.repository.setColumns(project.id, picked);
+        } catch (e) {
+          if (mounted) showProjectsError(context, e);
+        }
       case 'archive':
         final ok = await confirm(
           context,
@@ -290,6 +306,10 @@ class _ProjectBoardScreenState extends State<ProjectBoardScreen> {
                   value: 'labels',
                   child: Text('Epics & tags'),
                 ),
+                const PopupMenuItem(
+                  value: 'columns',
+                  child: Text('Board columns'),
+                ),
                 if (scope.channels != null)
                   PopupMenuItem(
                     value: 'link',
@@ -349,7 +369,7 @@ class _ProjectBoardScreenState extends State<ProjectBoardScreen> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.all(12),
                 children: [
-                  for (final status in TaskStatus.values)
+                  for (final status in project.columns)
                     Padding(
                       padding: const EdgeInsets.only(right: 12),
                       child: SizedBox(
@@ -770,6 +790,89 @@ Future<Set<String>?> pickMany(
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// Picks which status columns the board shows (T-025). A column that still
+/// has tasks cannot be turned off; at least [BoardColumns.minCount] stay on.
+Future<List<TaskStatus>?> showBoardColumnsDialog(
+  BuildContext context, {
+  required List<TaskStatus> current,
+  required Map<TaskStatus, int> taskCounts,
+}) {
+  final on = {...current};
+  return showDialog<List<TaskStatus>>(
+    context: context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (context, setState) {
+        final tooFew = on.length < BoardColumns.minCount;
+        return AlertDialog(
+          title: const Text('Board columns'),
+          contentPadding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final s in TaskStatus.values)
+                Builder(
+                  builder: (context) {
+                    final count = taskCounts[s] ?? 0;
+                    final locked = on.contains(s) && count > 0;
+                    return CheckboxListTile(
+                      key: ValueKey('column-toggle-${s.wireName}'),
+                      value: on.contains(s),
+                      title: Text(s.label),
+                      subtitle: locked
+                          ? Text(
+                              '$count ${count == 1 ? 'task' : 'tasks'}: '
+                              'move them first to hide this column',
+                            )
+                          : null,
+                      secondary: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: StatusChip.colorFor(s),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      onChanged: locked
+                          ? null
+                          : (v) => setState(
+                              () => v == true ? on.add(s) : on.remove(s),
+                            ),
+                    );
+                  },
+                ),
+              if (tooFew)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    'Keep at least ${BoardColumns.minCount} columns.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: tooFew
+                  ? null
+                  : () => Navigator.of(dialog).pop([
+                      for (final s in TaskStatus.values)
+                        if (on.contains(s)) s,
+                    ]),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
     ),
   );
 }

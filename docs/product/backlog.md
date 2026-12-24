@@ -389,6 +389,26 @@ Filter board/list by assignee(s), tag(s), and “assigned to me”; optional epi
 
 ---
 
+### T-025 — Choose a project's board columns
+- **Phase:** 1b
+- **Track:** P
+- **Status:** in_review
+- **Depends on:** T-011
+- **Architecture:** §4 projects `columns[]`
+
+**Description**  
+From the project menu ("Board columns"), pick which of the five status columns the board shows. Status pickers on the task screens offer only those columns.
+
+**Acceptance criteria**
+- Given the project menu, when I turn columns off and save, then the board shows only the chosen columns, in workflow order.
+- Given a column that still has tasks, then it cannot be turned off until its tasks are moved (also enforced when saving).
+- At least 2 columns stay on; new tasks start in a shown column; a task's status picker offers the shown columns.
+
+**Out of scope**
+- Renaming or reordering columns, custom statuses
+
+---
+
 ## Phase 2 — Integration (Track I)
 
 ### T-019 — Task chip in chat + open task deep link

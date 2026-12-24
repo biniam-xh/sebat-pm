@@ -32,6 +32,7 @@ class Project {
     this.channelId,
     this.channelName,
     this.postBoardEvents = true,
+    this.columns = BoardColumns.all,
     this.createdBy,
     this.createdAt,
   });
@@ -48,8 +49,36 @@ class Project {
 
   /// Post board status changes to the linked channel (T-020).
   final bool postBoardEvents;
+
+  /// Board columns this project uses, in workflow order (T-025).
+  final List<TaskStatus> columns;
   final String? createdBy;
   final DateTime? createdAt;
+
+  /// Statuses a task can be set to: the project's columns, plus [current]
+  /// if it is somehow outside them so it never disappears from a picker.
+  List<TaskStatus> statusChoices([TaskStatus? current]) => [
+    for (final s in TaskStatus.values)
+      if (columns.contains(s) || s == current) s,
+  ];
+}
+
+/// Which status columns a project's board shows (T-025).
+abstract final class BoardColumns {
+  static const all = TaskStatus.values;
+  static const minCount = 2;
+
+  /// Known statuses from [raw], in workflow order; all of them when [raw] is
+  /// missing or names fewer than [minCount].
+  static List<TaskStatus> parse(Object? raw) {
+    if (raw is! List) return all;
+    final picked = {for (final w in raw) ?TaskStatus.tryParse(w)};
+    if (picked.length < minCount) return all;
+    return [
+      for (final s in TaskStatus.values)
+        if (picked.contains(s)) s,
+    ];
+  }
 }
 
 /// `projects/{projectId}/epics/{epicId}` (T-008).

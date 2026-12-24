@@ -178,7 +178,7 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                       if (canEdit)
                         MenuAnchor(
                           menuChildren: [
-                            for (final s in TaskStatus.values)
+                            for (final s in project.statusChoices(task.status))
                               if (s != task.status)
                                 MenuItemButton(
                                   onPressed: () => _move(project, task, s),
