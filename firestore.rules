@@ -12,6 +12,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if signedIn();
       allow write: if signedIn() && request.auth.uid == userId;
+
+      // Per-channel read markers for unread counts (T-026), private.
+      match /channelReads/{channelId} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
     }
 
     // Channels (T-005 seed, T-014 create). Ids are `{workspaceId}_{name}`.
@@ -32,9 +37,13 @@ service cloud.firestore {
             && request.resource.data.createdBy == 'system')
         );
       // Name/type/workspace are immutable; other fields (e.g. projectId link) may change.
+      // Only custom channels can be archived (T-027).
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).unchangedKeys()
-             .hasAll(['workspaceId', 'name', 'type', 'createdBy']);
+             .hasAll(['workspaceId', 'name', 'type', 'createdBy'])
+        && (!('archived' in request.resource.data)
+            || request.resource.data.archived == false
+            || (request.resource.data.archived == true && resource.data.type == 'custom'));
       allow delete: if false;
 
       // Messages (T-018): append-only, authored as yourself.
@@ -51,7 +60,9 @@ service cloud.firestore {
           && request.resource.data.mentionIds.size() <= 20
           && (request.resource.data.bodyMd.size() > 0
               || request.resource.data.attachmentIds.size() > 0)
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          // Archived channels are read-only (T-027).
+          && get(/databases/$(database)/documents/channels/$(channelId)).data.get('archived', false) != true;
         allow update: if false;
         // T-024: authors may delete their own message within 1 hour
         // (MessageDeletion.window). App posts (board events) stay.

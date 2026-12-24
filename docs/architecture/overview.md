@@ -69,7 +69,9 @@ MVP supports **multiple workspaces** in the model, but bootstraps a single defau
 
 ```
 users/{userId}
-  displayName, email, photoUrl, fcmTokens[], createdAt
+  displayName, email, photoUrl, fcmTokens[], readBaselineAt? (T-026), createdAt
+  channelReads/{channelId}     # T-026, private to the user
+    lastReadAt
 
 workspaces/{workspaceId}
   name: 'Sebat', timezone, createdAt
@@ -77,7 +79,8 @@ workspaces/{workspaceId}
 
 channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per workspace)
   workspaceId, name, type: general | custom | standup,
-  projectId?, projectName? (denormalized, T-021), createdBy, createdAt
+  projectId?, projectName? (denormalized, T-021), archived? (custom only, read-only when true, T-027),
+  createdBy, createdAt
   messages/{messageId}
     bodyMd, authorId, authorName (denormalized at send), attachmentIds[],
     attachments[] ({id, name, mimeType, sizeBytes, storagePath, downloadUrl}, denormalized), mentionIds[],

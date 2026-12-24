@@ -263,6 +263,45 @@ Long-press one of your own messages to delete it for everyone, within 1 hour of 
 
 ---
 
+### T-026 — Unread counts on channels
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-018
+- **Architecture:** §4 `users/{uid}/channelReads/{channelId}`, `users.readBaselineAt`
+
+**Description**  
+Channels with messages I have not seen show in bold with a count; the collapsed channel-list button shows the total. Opening a channel marks it read. Tapping the message box collapses the channel list.
+
+**Acceptance criteria**
+- Given new messages by others in a channel I am not viewing, then the channel shows bold with a count (99+ max) and the menu button shows the total.
+- Given I open that channel, then its count clears and stays cleared on my other devices (read marker stored per user).
+- My own messages and history from before I first opened Chat are not unread.
+- Given the channel list is open, when I tap the message box, then the list collapses.
+
+**Out of scope**
+- Unread markers inside a channel ("new messages" line), per-mention counts, unread in Projects
+
+### T-027 — Archive channels
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-014
+- **Architecture:** §4 channels `archived`; §6 rules
+
+**Description**  
+Any member can archive a custom channel from its header menu. Archived channels leave the list (shown under "Show archived"), become read-only, and can be restored.
+
+**Acceptance criteria**
+- Given a custom channel, when I choose "Archive channel" and confirm, then it disappears from the list and shows "This channel is archived." instead of the message box.
+- Given "Show archived (n)", then archived channels are listed dimmed and can be opened and restored.
+- `#general` and `#standup` cannot be archived; the server refuses new messages in archived channels; board updates are not posted to them.
+
+**Out of scope**
+- Deleting channels, renaming, admin-only archiving
+
+---
+
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects

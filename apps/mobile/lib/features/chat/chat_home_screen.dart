@@ -12,6 +12,7 @@ import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
+import 'package:sebatpm/features/chat/data/unread_tracker.dart';
 import 'package:sebatpm/features/chat/standup_settings_sheet.dart';
 
 /// Chat mode: realtime channels (T-014) and messages + composer (T-018).
@@ -44,7 +45,99 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   Stream<List<Channel>>? _channels;
   String? _selectedChannelId;
   bool _sidebarOpen = false;
+  bool _showArchived = false;
   ValueNotifier<String?>? _openRequests;
+
+  /// Unread counts (T-026); null when signed out.
+  UnreadTracker? _unread;
+  StreamSubscription<List<Channel>>? _unreadChannelsSub;
+
+  void _startUnread() {
+    _stopUnread();
+    final repository = _repository;
+    final workspaceId = _workspaceId;
+    final uid = widget.author?.uid;
+    if (repository == null || workspaceId == null || uid == null) return;
+    final tracker = UnreadTracker(repository, uid)..addListener(_onUnread);
+    _unread = tracker;
+    _unreadChannelsSub = repository
+        .watchChannels(workspaceId)
+        .listen(tracker.setChannels, onError: (Object _) {});
+  }
+
+  void _stopUnread() {
+    unawaited(_unreadChannelsSub?.cancel());
+    _unreadChannelsSub = null;
+    _unread?.removeListener(_onUnread);
+    _unread?.dispose();
+    _unread = null;
+  }
+
+  void _onUnread() {
+    if (mounted) setState(() {});
+  }
+
+  /// Keeps the tracker told which channel is on screen.
+  void _syncOpenChannel(String? channelId) {
+    final tracker = _unread;
+    if (tracker == null || tracker.openChannelId == channelId) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_unread == tracker) tracker.openChannel(channelId);
+    });
+  }
+
+  void _onSeen(String channelId, DateTime newest) {
+    final tracker = _unread;
+    if (tracker == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_unread == tracker && _selectedChannelId == channelId) {
+        tracker.openChannel(channelId, newestMessageAt: newest);
+      }
+    });
+  }
+
+  Future<void> _setArchived(Channel channel, bool archived) async {
+    final repository = _repository;
+    if (repository == null) return;
+    if (archived) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text('Archive #${channel.name}?'),
+          content: const Text(
+            'It will be hidden from the channel list and become read-only. '
+            'You can restore it from "Show archived".',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Archive'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await repository.setChannelArchived(channel.id, archived);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            archived
+                ? '#${channel.name} archived.'
+                : '#${channel.name} restored.',
+          ),
+        ),
+      );
+    } on ChatException catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
 
   void _onOpenRequest() {
     final id = _openRequests?.value;
@@ -56,7 +149,14 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   void dispose() {
     _openRequests?.removeListener(_onOpenRequest);
+    _stopUnread();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ChatHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.author?.uid != widget.author?.uid) _startUnread();
   }
 
   @override
@@ -71,6 +171,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     if (scope == null) {
       _repository = null;
       _channels = null;
+      _stopUnread();
       return;
     }
     if (scope.repository != _repository || scope.workspaceId != _workspaceId) {
@@ -81,6 +182,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         scope.workspaceId,
         TeamBootstrap.generalChannelName,
       );
+      _startUnread();
     }
     // A request may have arrived before this screen existed (cold start).
     if (_openRequests?.value != null) {
@@ -134,6 +236,9 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         }
 
         final theme = Theme.of(context);
+        _syncOpenChannel(selected?.id);
+        final unread = _unread;
+        final totalUnread = unread?.total ?? 0;
         return Row(
           children: [
             // Collapsed by default so the conversation gets the full width.
@@ -142,6 +247,10 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                 width: 160,
                 child: _ChannelSidebar(
                   channels: channels,
+                  showArchived: _showArchived,
+                  onToggleArchived: () =>
+                      setState(() => _showArchived = !_showArchived),
+                  unreadFor: (id) => unread?.countFor(id) ?? 0,
                   loading: !snapshot.hasData && !snapshot.hasError,
                   error: snapshot.hasError,
                   selectedId: _selectedChannelId,
@@ -167,8 +276,15 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                           tooltip: _sidebarOpen
                               ? 'Hide channels'
                               : 'Show channels',
-                          icon: Icon(
-                            _sidebarOpen ? Icons.menu_open : Icons.menu,
+                          icon: Badge(
+                            key: const ValueKey('unread-total'),
+                            isLabelVisible: !_sidebarOpen && totalUnread > 0,
+                            label: Text(
+                              totalUnread > 99 ? '99+' : '$totalUnread',
+                            ),
+                            child: Icon(
+                              _sidebarOpen ? Icons.menu_open : Icons.menu,
+                            ),
                           ),
                           onPressed: () =>
                               setState(() => _sidebarOpen = !_sidebarOpen),
@@ -183,6 +299,24 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                         ),
                         if (selected?.projectId != null)
                           _LinkedProjectChip(channel: selected!),
+                        if (selected != null &&
+                            selected.canArchive &&
+                            widget.author != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Channel menu',
+                            onSelected: (_) =>
+                                _setArchived(selected!, !selected.archived),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'archive',
+                                child: Text(
+                                  selected!.archived
+                                      ? 'Restore channel'
+                                      : 'Archive channel',
+                                ),
+                              ),
+                            ],
+                          ),
                         if (selected?.type == ChannelType.standup &&
                             _workspaceId != null)
                           _StandupScheduleButton(
@@ -210,6 +344,13 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                             repository: repository,
                             author: widget.author,
                             pickAttachments: widget.pickAttachments,
+                            onSeen: (newest) => _onSeen(selected!.id, newest),
+                            onComposerFocused: () {
+                              if (_sidebarOpen) {
+                                setState(() => _sidebarOpen = false);
+                              }
+                            },
+                            onRestore: () => _setArchived(selected!, false),
                           ),
                   ),
                 ],
@@ -231,15 +372,63 @@ class _ChannelSidebar extends StatelessWidget {
     required this.canCreate,
     required this.onSelect,
     required this.onCreate,
+    required this.unreadFor,
+    required this.showArchived,
+    required this.onToggleArchived,
   });
 
   final List<Channel> channels;
+  final int Function(String channelId) unreadFor;
+  final bool showArchived;
+  final VoidCallback onToggleArchived;
   final bool loading;
   final bool error;
   final String? selectedId;
   final bool canCreate;
   final ValueChanged<Channel> onSelect;
   final VoidCallback onCreate;
+
+  List<Channel> get archived => [
+    for (final c in channels)
+      if (c.archived) c,
+  ];
+
+  Widget _channelTile(BuildContext context, Channel c) {
+    final theme = Theme.of(context);
+    final count = c.archived ? 0 : unreadFor(c.id);
+    final unread = count > 0;
+    return ListTile(
+      key: ValueKey('channel-${c.id}'),
+      dense: true,
+      selected: c.id == selectedId,
+      title: Text(
+        '#${c.name}',
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: unread ? FontWeight.w700 : null,
+          color: c.archived ? theme.disabledColor : null,
+        ),
+      ),
+      trailing: unread
+          ? Container(
+              key: ValueKey('unread-${c.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                count > 99 ? '99+' : '$count',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            )
+          : null,
+      onTap: () => onSelect(c),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -276,13 +465,27 @@ class _ChannelSidebar extends StatelessWidget {
               padding: EdgeInsets.all(16),
               child: Text("Couldn't load channels."),
             ),
-          for (final c in channels)
+          for (final c in channels.where((c) => !c.archived))
+            _channelTile(context, c),
+          if (archived.isNotEmpty) ...[
+            const Divider(height: 16),
             ListTile(
               dense: true,
-              selected: c.id == selectedId,
-              title: Text('#${c.name}', overflow: TextOverflow.ellipsis),
-              onTap: () => onSelect(c),
+              leading: Icon(
+                showArchived ? Icons.expand_less : Icons.inventory_2_outlined,
+                size: 18,
+              ),
+              title: Text(
+                showArchived
+                    ? 'Hide archived'
+                    : 'Show archived (${archived.length})',
+                style: theme.textTheme.bodySmall,
+              ),
+              onTap: onToggleArchived,
             ),
+            if (showArchived)
+              for (final c in archived) _channelTile(context, c),
+          ],
         ],
       ),
     );
@@ -296,7 +499,19 @@ class _ChannelPane extends StatefulWidget {
     required this.repository,
     required this.author,
     required this.pickAttachments,
+    required this.onSeen,
+    required this.onComposerFocused,
+    required this.onRestore,
   });
+
+  /// Called with the newest message time shown, to mark it read (T-026).
+  final ValueChanged<DateTime> onSeen;
+
+  /// Called when the message box gets focus, to collapse the channel list.
+  final VoidCallback onComposerFocused;
+
+  /// Restores an archived channel (T-027).
+  final VoidCallback onRestore;
 
   final Channel channel;
   final ChatRepository repository;
@@ -386,6 +601,8 @@ class _ChannelPaneState extends State<_ChannelPane> {
                 return const Center(child: CircularProgressIndicator());
               }
               final messages = snapshot.data!;
+              final newest = messages.isEmpty ? null : messages.last.createdAt;
+              if (newest != null) widget.onSeen(newest);
               if (messages.isEmpty) {
                 return Center(
                   child: Text(
@@ -414,22 +631,46 @@ class _ChannelPaneState extends State<_ChannelPane> {
           ),
         ),
         const Divider(height: 1),
-        RichComposer(
-          hintText: 'Message #${widget.channel.name}',
-          enabled: widget.author != null,
-          canAttach: widget.repository.supportsAttachments,
-          pickAttachments: widget.pickAttachments,
-          members: _members,
-          myUid: widget.author?.uid,
-          onSend: (body, attachments, mentionIds) =>
-              widget.repository.sendMessage(
-                channelId: widget.channel.id,
-                bodyMd: body,
-                author: widget.author!,
-                attachments: attachments,
-                mentionIds: mentionIds,
-              ),
-        ),
+        if (widget.channel.archived)
+          SafeArea(
+            top: false,
+            child: ListTile(
+              key: const ValueKey('archived-banner'),
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: const Text('This channel is archived.'),
+              subtitle: const Text('Restore it to send messages.'),
+              trailing: widget.author == null
+                  ? null
+                  : TextButton(
+                      onPressed: widget.onRestore,
+                      child: const Text('Restore'),
+                    ),
+            ),
+          )
+        else
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (focused) {
+              if (focused) widget.onComposerFocused();
+            },
+            child: RichComposer(
+              hintText: 'Message #${widget.channel.name}',
+              enabled: widget.author != null,
+              canAttach: widget.repository.supportsAttachments,
+              pickAttachments: widget.pickAttachments,
+              members: _members,
+              myUid: widget.author?.uid,
+              onSend: (body, attachments, mentionIds) =>
+                  widget.repository.sendMessage(
+                    channelId: widget.channel.id,
+                    bodyMd: body,
+                    author: widget.author!,
+                    attachments: attachments,
+                    mentionIds: mentionIds,
+                  ),
+            ),
+          ),
       ],
     );
   }

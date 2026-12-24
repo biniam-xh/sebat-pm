@@ -118,6 +118,9 @@ class FirestoreBoardChannelPoster implements BoardChannelPoster {
     required String actorUid,
     required String actorName,
   }) async {
+    // Archived channels are read-only (T-027): skip the post quietly.
+    final channel = await _db.collection('channels').doc(channelId).get();
+    if (channel.data()?['archived'] == true) return;
     final body = bodyFor(actorName, task, fromStatus, toStatus);
     await _db.collection('channels').doc(channelId).collection('messages').add({
       'bodyMd': body.length > 4000 ? body.substring(0, 4000) : body,

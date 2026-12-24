@@ -46,6 +46,28 @@ abstract class ChatRepository {
   /// Realtime members (signed-in users) for mention suggestions (T-023).
   Stream<List<ChatMember>> watchMembers();
 
+  /// Archives or restores a custom channel (T-027).
+  Future<void> setChannelArchived(String channelId, bool archived);
+
+  /// When [uid] last read each channel (T-026), by channel id.
+  Stream<Map<String, DateTime>> watchReadMarks(String uid);
+
+  /// Records that [uid] has read [channelId] up to [at].
+  Future<void> markRead(String uid, String channelId, DateTime at);
+
+  /// The time unread counting starts for [uid] in channels they never
+  /// opened; set once, so existing history does not show as unread.
+  Future<DateTime> readBaseline(String uid);
+
+  /// Messages in [channelId] after [since] by others than [myUid] (capped at
+  /// [cap]).
+  Stream<int> watchUnreadCount(
+    String channelId, {
+    required DateTime since,
+    required String myUid,
+    int cap,
+  });
+
   /// The workspace's standup schedule (T-015); null until someone sets it.
   Stream<StandupConfig?> watchStandupConfig(String workspaceId);
 
@@ -266,6 +288,64 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
+  Future<void> setChannelArchived(String channelId, bool archived) async {
+    try {
+      await _channels.doc(channelId).update({'archived': archived});
+    } on FirebaseException catch (e) {
+      throw ChatException(
+        e.code == 'permission-denied'
+            ? 'This channel cannot be archived.'
+            : "Couldn't update the channel (${e.code}).",
+      );
+    }
+  }
+
+  CollectionReference<Map<String, dynamic>> _reads(String uid) =>
+      _db.collection('users').doc(uid).collection('channelReads');
+
+  @override
+  Stream<Map<String, DateTime>> watchReadMarks(String uid) =>
+      _reads(uid).snapshots().map(
+        (snap) => {
+          for (final doc in snap.docs)
+            if (doc.data()['lastReadAt'] is Timestamp)
+              doc.id: (doc.data()['lastReadAt'] as Timestamp).toDate(),
+        },
+      );
+
+  @override
+  Future<void> markRead(String uid, String channelId, DateTime at) =>
+      _reads(uid).doc(channelId).set({'lastReadAt': Timestamp.fromDate(at)});
+
+  @override
+  Future<DateTime> readBaseline(String uid) async {
+    final ref = _db.collection('users').doc(uid);
+    final existing = (await ref.get()).data()?['readBaselineAt'];
+    if (existing is Timestamp) return existing.toDate();
+    final now = DateTime.now();
+    await ref.set({
+      'readBaselineAt': Timestamp.fromDate(now),
+    }, SetOptions(merge: true));
+    return now;
+  }
+
+  @override
+  Stream<int> watchUnreadCount(
+    String channelId, {
+    required DateTime since,
+    required String myUid,
+    int cap = 100,
+  }) => _channels
+      .doc(channelId)
+      .collection('messages')
+      .where('createdAt', isGreaterThan: Timestamp.fromDate(since))
+      .limit(cap)
+      .snapshots()
+      .map(
+        (snap) => snap.docs.where((d) => d.data()['authorId'] != myUid).length,
+      );
+
+  @override
   Stream<StandupConfig?> watchStandupConfig(String workspaceId) => _db
       .collection('standupConfig')
       .doc(workspaceId)
@@ -323,6 +403,7 @@ class FirestoreChatRepository implements ChatRepository {
       createdBy: data['createdBy'] as String?,
       projectId: data['projectId'] as String?,
       projectName: data['projectName'] as String?,
+      archived: data['archived'] == true,
     );
   }
 

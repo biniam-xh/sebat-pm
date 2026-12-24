@@ -26,6 +26,7 @@ class Channel {
     this.createdBy,
     this.projectId,
     this.projectName,
+    this.archived = false,
   });
 
   final String id;
@@ -33,6 +34,12 @@ class Channel {
   final String name;
   final ChannelType type;
   final String? createdBy;
+
+  /// Archived channels are read-only and hidden from the list (T-027).
+  final bool archived;
+
+  /// Only custom channels can be archived; `#general` and `#standup` stay.
+  bool get canArchive => type == ChannelType.custom;
 
   /// Linked project (T-021); [projectName] is denormalized for the header.
   final String? projectId;
