@@ -48,7 +48,13 @@ service cloud.firestore {
           && (request.resource.data.bodyMd.size() > 0
               || request.resource.data.attachmentIds.size() > 0)
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        // T-024: authors may delete their own message within 1 hour
+        // (MessageDeletion.window). App posts (board events) stay.
+        allow delete: if signedIn()
+          && resource.data.authorId == request.auth.uid
+          && !('boardEvent' in resource.data)
+          && request.time < resource.data.createdAt + duration.value(1, 'h');
       }
     }
 

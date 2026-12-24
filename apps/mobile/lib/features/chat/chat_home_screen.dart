@@ -300,6 +300,62 @@ class _ChannelPaneState extends State<_ChannelPane> {
   late final Stream<List<ChatMember>> _members = widget.repository
       .watchMembers();
 
+  /// Long-press actions on your own recent message (T-024).
+  Future<void> _showMessageActions(ChatMessage message) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(
+                Icons.delete_outline,
+                color: Theme.of(sheet).colorScheme.error,
+              ),
+              title: const Text('Delete message'),
+              subtitle: const Text('Removes it for everyone.'),
+              onTap: () => Navigator.of(sheet).pop('delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action != 'delete' || !mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Delete message?'),
+        content: const Text(
+          'It will be removed for everyone, with its attachments. '
+          'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await widget.repository.deleteMessage(
+        channelId: widget.channel.id,
+        messageId: message.id,
+      );
+    } on ChatException catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -330,10 +386,16 @@ class _ChannelPaneState extends State<_ChannelPane> {
                 reverse: true,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount: messages.length,
-                itemBuilder: (context, i) => _MessageTile(
-                  message: messages[messages.length - 1 - i],
-                  myUid: widget.author?.uid,
-                ),
+                itemBuilder: (context, i) {
+                  final message = messages[messages.length - 1 - i];
+                  return _MessageTile(
+                    message: message,
+                    myUid: widget.author?.uid,
+                    onLongPress: message.canBeDeletedBy(widget.author?.uid)
+                        ? () => _showMessageActions(message)
+                        : null,
+                  );
+                },
               );
             },
           ),
@@ -466,10 +528,13 @@ class _TaskRefCard extends StatelessWidget {
 }
 
 class _MessageTile extends StatelessWidget {
-  const _MessageTile({required this.message, this.myUid});
+  const _MessageTile({required this.message, this.myUid, this.onLongPress});
 
   final ChatMessage message;
   final String? myUid;
+
+  /// Opens message actions; null when there are none for this user.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -486,7 +551,7 @@ class _MessageTile extends StatelessWidget {
     final taskRef = message.taskRef;
     final openTask = ChatScope.maybeOf(context)?.onOpenTask;
 
-    return Container(
+    final tile = Container(
       key: mentionsMe ? const ValueKey('mentions-me') : null,
       decoration: mentionsMe
           ? BoxDecoration(
@@ -567,6 +632,12 @@ class _MessageTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onLongPress == null) return tile;
+    return InkWell(
+      key: ValueKey('message-${message.id}'),
+      onLongPress: onLongPress,
+      child: tile,
     );
   }
 }

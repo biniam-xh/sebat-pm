@@ -340,33 +340,38 @@ class _ProjectBoardScreenState extends State<ProjectBoardScreen> {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView(
-              controller: _hScroll,
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.all(12),
-              children: [
-                for (final status in TaskStatus.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: SizedBox(
-                      width: columnWidth,
-                      child: _BoardColumn(
-                        status: status,
-                        tasks: [
-                          for (final t in shown)
-                            if (t.status == status) t,
-                        ],
-                        data: data,
-                        canEdit: canEdit,
-                        onDrop: (task) => _move(scope, task, status),
-                        onAdd: () => _addTask(status),
-                        onOpen: _openTask,
-                        onDragUpdate: _onDragUpdate,
-                        onDragEnd: _stopEdgeScroll,
+            // Keep the columns' "Add task" buttons clear of the phone's
+            // gesture/home bar.
+            child: SafeArea(
+              top: false,
+              child: ListView(
+                controller: _hScroll,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(12),
+                children: [
+                  for (final status in TaskStatus.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 12),
+                      child: SizedBox(
+                        width: columnWidth,
+                        child: _BoardColumn(
+                          status: status,
+                          tasks: [
+                            for (final t in shown)
+                              if (t.status == status) t,
+                          ],
+                          data: data,
+                          canEdit: canEdit,
+                          onDrop: (task) => _move(scope, task, status),
+                          onAdd: () => _addTask(status),
+                          onOpen: _openTask,
+                          onDragUpdate: _onDragUpdate,
+                          onDragEnd: _stopEdgeScroll,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

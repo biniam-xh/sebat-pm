@@ -70,6 +70,22 @@ class ChatMessage {
 
   /// Set when this is a board status post (T-020).
   final BoardEvent? boardEvent;
+
+  /// Whether [uid] may delete this message at [now] (T-024): own, not an app
+  /// post, and sent less than [MessageDeletion.window] ago.
+  bool canBeDeletedBy(String? uid, {DateTime? now}) {
+    final sent = createdAt;
+    if (uid == null || uid != authorId || boardEvent != null || sent == null) {
+      return false;
+    }
+    return (now ?? DateTime.now()).difference(sent) < MessageDeletion.window;
+  }
+}
+
+/// Deleting your own messages (T-024). Mirrors the time limit in
+/// firestore.rules.
+abstract final class MessageDeletion {
+  static const window = Duration(hours: 1);
 }
 
 /// `boardEvent` on a message: a task moved between board columns (T-020).

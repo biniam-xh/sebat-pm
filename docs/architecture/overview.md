@@ -148,6 +148,7 @@ When multi-workspace returns, restore membership helpers (`isMember`, `isAdmin`)
 | Function | Trigger | Behavior |
 |----------|---------|----------|
 | `ensureSeedChannels` | Deploy / first run / Auth create | Seed `#general` and `#standup` if missing |
+| `onMessageDeleted` | Message delete (T-024) | Deletes the message's Storage files and `attachments/{id}` docs; clients may only delete their own message within 1 hour (rules) |
 | `onMention` | Message / task comment create | `onMessageMention` (data: `channelId`) and `onCommentMention` (data: `projectId`, `taskId`) push to mentioned members except the author; dead tokens pruned |
 | `onTaskAssigned` | Task update | Notify new assignees |
 | `onTaskStatusChanged` (opt) | Task status update | If project has `channelId` and posting enabled, write board-event message |

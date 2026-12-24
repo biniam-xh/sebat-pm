@@ -33,6 +33,13 @@ abstract class ChatRepository {
     List<String> mentionIds,
   });
 
+  /// Deletes one of your own messages (T-024). Throws [ChatException] when
+  /// the server refuses, e.g. after [MessageDeletion.window].
+  Future<void> deleteMessage({
+    required String channelId,
+    required String messageId,
+  });
+
   /// Whether this repository can upload attachments.
   bool get supportsAttachments;
 
@@ -223,6 +230,28 @@ class FirestoreChatRepository implements ChatRepository {
         e.code == 'permission-denied'
             ? 'The server refused this message.'
             : "Couldn't send the message (${e.code}). Try again.",
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteMessage({
+    required String channelId,
+    required String messageId,
+  }) async {
+    try {
+      // Attachment files and metadata are removed server-side
+      // (onMessageDeleted).
+      await _channels
+          .doc(channelId)
+          .collection('messages')
+          .doc(messageId)
+          .delete();
+    } on FirebaseException catch (e) {
+      throw ChatException(
+        e.code == 'permission-denied'
+            ? 'This message can no longer be deleted.'
+            : "Couldn't delete the message (${e.code}). Try again.",
       );
     }
   }

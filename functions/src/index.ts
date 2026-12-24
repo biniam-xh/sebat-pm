@@ -2,7 +2,8 @@ import { initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { logger } from "firebase-functions";
-import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { getStorage } from "firebase-admin/storage";
+import { onDocumentCreated, onDocumentDeleted } from "firebase-functions/v2/firestore";
 
 import {
   isDeadTokenError,
@@ -12,6 +13,7 @@ import {
   titleFor,
   tokensByUser,
 } from "./mentions";
+import { cleanupFor } from "./deletion";
 
 initializeApp();
 
@@ -129,6 +131,35 @@ export const onCommentMention = onDocumentCreated(
       data: { type: "task_mention", projectId, taskId, commentId },
       tag: commentId,
       log: { projectId, taskId, commentId },
+    });
+  },
+);
+
+/**
+ * T-024: when a member deletes one of their messages, remove its attachment
+ * files and `attachments/{id}` metadata (clients may not delete either).
+ */
+export const onMessageDeleted = onDocumentDeleted(
+  { document: "channels/{channelId}/messages/{messageId}", region: "us-central1" },
+  async (event) => {
+    const message = event.data?.data();
+    if (!message) return;
+
+    const { channelId, messageId } = event.params;
+    const { attachmentIds, storagePaths } = cleanupFor(channelId, messageId, message);
+    if (attachmentIds.length === 0 && storagePaths.length === 0) return;
+
+    const db = getFirestore();
+    const bucket = getStorage().bucket();
+    await Promise.all([
+      ...attachmentIds.map((id) => db.doc(`attachments/${id}`).delete()),
+      ...storagePaths.map((path) => bucket.file(path).delete({ ignoreNotFound: true })),
+    ]);
+    logger.info("Deleted message cleaned up", {
+      channelId,
+      messageId,
+      attachments: attachmentIds.length,
+      files: storagePaths.length,
     });
   },
 );

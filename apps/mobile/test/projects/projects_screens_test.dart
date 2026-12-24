@@ -187,6 +187,25 @@ void main() {
     expect(task['tagIds'], hasLength(1));
   });
 
+  testWidgets('board "Add task" stays above the system gesture bar', (
+    tester,
+  ) async {
+    tester.view.padding = const FakeViewPadding(bottom: 60);
+    addTearDown(tester.view.reset);
+    final p = await seedProject();
+    await pump(tester, ProjectBoardScreen(projectId: p.id));
+
+    final screenBottom =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final buttonBottom = tester
+        .getBottomLeft(find.byKey(const ValueKey('add-backlog')))
+        .dy;
+    expect(
+      buttonBottom,
+      lessThanOrEqualTo(screenBottom - 60 / tester.view.devicePixelRatio),
+    );
+  });
+
   testWidgets('T-010: task detail shows fields and can move status', (
     tester,
   ) async {

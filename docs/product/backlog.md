@@ -243,6 +243,24 @@ Typing `@` in the composer suggests members; picking one inserts the mention. Me
 **Out of scope**
 - `@channel` / `@here`, an in-app notification inbox, mentions in task comments (T-013), iOS push (needs Apple developer setup)
 
+### T-024 — Delete your own chat messages
+- **Phase:** 1a
+- **Track:** C (+ Cloud Functions)
+- **Status:** in_review
+- **Depends on:** T-018, T-022
+- **Architecture:** §4 messages; §6 rules; §7 `onMessageDeleted`
+
+**Description**  
+Long-press one of your own messages to delete it for everyone, within 1 hour of sending. A Cloud Function removes the message's attachment files and `attachments/{id}` metadata.
+
+**Acceptance criteria**
+- Given my message sent less than 1 hour ago, when I long-press it and confirm "Delete", then it disappears for everyone.
+- Given a message older than 1 hour, someone else's message, or an app post (board update, standup bot), then no delete action is offered and the server refuses the delete.
+- Given a deleted message with attachments, then its Storage files and attachment metadata are removed.
+
+**Out of scope**
+- Editing messages, a "message deleted" placeholder, admin deletion of others' messages, deleting task comments
+
 ---
 
 ## Phase 1b — PM core (Track P) — parallel with 1a
