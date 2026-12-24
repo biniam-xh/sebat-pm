@@ -486,7 +486,7 @@ Rich task collab: markdown, attachments ≤10 MB, `@mentions` with FCM deep link
 - **Architecture:** §7 Standup in `#standup`
 
 **Description**  
-Daily standup at a configurable time. The bot posts **one** message in `#standup` that starts with the date and pings everyone to post their update in one message. After a follow-up delay (default 15 minutes) it tags, in **one** message, everyone who has not posted yet. (Product decision 2026-12-24: ping everyone at once, replacing the earlier one-person-at-a-time, in-progress-only design.)
+Standup at a configurable time on chosen weekdays (daily, weekly or a few days a week). The bot posts **one** message in `#standup` that starts with the date and pings everyone to post their update in one message. After a follow-up delay (default 15 minutes) it tags, in **one** message, everyone who has not posted yet. (Product decision 2026-12-24: ping everyone at once, replacing the earlier one-person-at-a-time, in-progress-only design.)
 
 **Acceptance criteria**
 - Given `#standup`, when a member opens the schedule from its header, then they can turn the bot on/off and set the start time, weekdays and follow-up delay; the time zone comes from the phone.

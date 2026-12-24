@@ -93,7 +93,7 @@ class _StandupSettingsSheetState extends State<_StandupSettingsSheet> {
             SwitchListTile(
               key: const ValueKey('standup-enabled'),
               contentPadding: EdgeInsets.zero,
-              title: const Text('Run the daily standup'),
+              title: const Text('Run the standup'),
               value: _config.enabled,
               onChanged: (v) =>
                   setState(() => _config = _config.copyWith(enabled: v)),

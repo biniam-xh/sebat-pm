@@ -74,9 +74,12 @@ test("kickoff starts with the date; follow-up tags only missing members", () => 
   assert.deepEqual(missing.map((m) => m.uid), ["b", "c"]);
   assert.equal(
     followUpBody(missing),
-    "[@Bob PM](mention:b) [@Cy](mention:c), we haven't heard from you yet. " +
-      "Please post your standup update for today in one message.",
+    "[@Bob PM](mention:b) [@Cy](mention:c), we're still waiting on your update. " +
+      "Please reply here with one message.",
   );
+  const kickoff = kickoffBody("Thursday, 24 December 2026");
+  assert.ok(kickoff.includes("- What you've done since the last standup"));
+  assert.ok(!/yesterday|today/i.test(kickoff), "kickoff must not assume a daily standup");
 });
 
 test("standupPush titles kickoff and follow-up", () => {
@@ -84,5 +87,6 @@ test("standupPush titles kickoff and follow-up", () => {
     standupPush("kickoff", "Thursday, 24 December 2026").title,
     "Standup time · Thursday, 24 December 2026",
   );
-  assert.equal(standupPush("followup", "").title, "Reminder: post your standup update");
+  assert.equal(standupPush("followup", "").title, "Reminder: share your standup update");
+  assert.ok(!/yesterday|today/i.test(standupPush("kickoff", "").body));
 });

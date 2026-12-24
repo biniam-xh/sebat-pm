@@ -66,8 +66,10 @@ async function sendMentionPush(opts: {
     data: opts.data,
     android: {
       priority: "high",
-      // One notification per item even if a user has several tokens.
-      notification: { tag: opts.tag },
+      // One notification per item even if a user has several tokens. The
+      // app creates the high-importance "messages" channel (banner + sound);
+      // older installs fall back to the default channel.
+      notification: { tag: opts.tag, channelId: "messages" },
     },
   });
 

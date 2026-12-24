@@ -1,7 +1,7 @@
 /**
  * Pure standup bot logic (T-015), kept free of Firebase so it is unit-testable.
  *
- * At the configured local time the bot posts one kickoff message in
+ * At the configured local time (on the chosen weekdays) the bot posts one kickoff message in
  * `#standup` that pings every member. After `followUpMinutes` it tags, in one
  * message, the members who have not posted since the kickoff.
  * Client side: apps/mobile/lib/features/chat/data/standup.dart.
@@ -130,16 +130,19 @@ function mentionLink(m: Member): string {
 }
 
 export function kickoffBody(label: string): string {
+  // Worded for any schedule (daily, weekly, a few days a week).
   return (
     `**📅 ${label}**\n\n` +
-    "**@everyone**, it's standup time! Reply here with **one message**: " +
-    "what you did yesterday, what you're doing today, and anything blocking you."
+    "**@everyone**, it's standup time! Reply here with **one message**:\n\n" +
+    "- What you've done since the last standup\n" +
+    "- What you're working on next\n" +
+    "- Anything blocking you"
   );
 }
 
 export function followUpBody(missing: Member[]): string {
   const names = missing.map(mentionLink).join(" ");
-  return `${names}, we haven't heard from you yet. Please post your standup update for today in one message.`;
+  return `${names}, we're still waiting on your update. Please reply here with one message.`;
 }
 
 /** Members (in run order) who have not posted since the kickoff. */
@@ -153,11 +156,11 @@ export function standupPush(kind: unknown, label: unknown): { title: string; bod
   const day = typeof label === "string" && label.length > 0 ? ` · ${label}` : "";
   return kind === "followup"
     ? {
-        title: "Reminder: post your standup update",
-        body: `We haven't heard from you yet in #standup${day}.`,
+        title: "Reminder: share your standup update",
+        body: "We're still waiting on your update in #standup.",
       }
     : {
         title: `Standup time${day}`,
-        body: "Post your update in #standup in one message: yesterday, today, blockers.",
+        body: "Share your update in #standup: done, next, blockers.",
       };
 }

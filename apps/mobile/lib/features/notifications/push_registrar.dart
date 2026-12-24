@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:sebatpm/features/notifications/local_notifier.dart';
+
 /// A push notification that arrived while the app was in the foreground.
 class ForegroundPush {
   const ForegroundPush({
@@ -42,6 +44,7 @@ class FirebasePushRegistrar implements PushRegistrar {
     required this.onOpenChannel,
     required this.onForeground,
     this.onOpenTask,
+    this.localNotifier,
   });
 
   final FirebaseMessaging _messaging;
@@ -53,8 +56,13 @@ class FirebasePushRegistrar implements PushRegistrar {
   /// Called with a task when the user taps a task-comment mention (T-013).
   final void Function(String projectId, String taskId)? onOpenTask;
 
-  /// Called for pushes received while the app is open (Android shows none).
+  /// Called for pushes received while the app is open when [localNotifier]
+  /// is missing or fails (Android shows none itself).
   final void Function(ForegroundPush push) onForeground;
+
+  /// Shows foreground pushes as system notifications.
+  final LocalNotifier? localNotifier;
+  var _localReady = false;
 
   String? _uid;
   String? _token;
@@ -67,6 +75,15 @@ class FirebasePushRegistrar implements PushRegistrar {
     _uid = uid;
 
     await _messaging.requestPermission();
+    final local = localNotifier;
+    if (local != null && !_localReady) {
+      try {
+        await local.init(_route);
+        _localReady = true;
+      } catch (error) {
+        debugPrint('Local notifications unavailable: $error');
+      }
+    }
     final token = await _messaging.getToken();
     if (token != null) await _saveToken(uid, token);
 
@@ -108,8 +125,13 @@ class FirebasePushRegistrar implements PushRegistrar {
     }, SetOptions(merge: true));
   }
 
-  void _handleOpened(RemoteMessage message) {
-    final data = message.data;
+  void _handleOpened(RemoteMessage message) => _route({
+    for (final e in message.data.entries)
+      if (e.value is String) e.key: e.value as String,
+  });
+
+  /// Opens what a notification points at: a task, else a channel.
+  void _route(Map<String, String> data) {
     final projectId = _str(data['projectId']);
     final taskId = _str(data['taskId']);
     if (projectId != null && taskId != null) {
@@ -120,10 +142,26 @@ class FirebasePushRegistrar implements PushRegistrar {
     if (channelId != null) onOpenChannel(channelId);
   }
 
-  void _handleForeground(RemoteMessage message) {
+  Future<void> _handleForeground(RemoteMessage message) async {
     final title = message.notification?.title;
     if (title == null) return;
     final data = message.data;
+    final local = localNotifier;
+    if (local != null && _localReady) {
+      try {
+        await local.show(
+          title: title,
+          body: message.notification?.body ?? '',
+          data: {
+            for (final e in data.entries)
+              if (e.value is String) e.key: e.value as String,
+          },
+        );
+        return;
+      } catch (error) {
+        debugPrint('Local notification failed: $error');
+      }
+    }
     onForeground(
       ForegroundPush(
         title: title,

@@ -20,6 +20,7 @@ import 'package:sebatpm/features/chat/data/chat_integration.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
 import 'package:sebatpm/features/notifications/notifications_scope.dart';
 import 'package:sebatpm/features/notifications/push_registrar.dart';
+import 'package:sebatpm/features/notifications/local_notifier.dart';
 import 'package:sebatpm/features/projects/data/project_models.dart';
 import 'package:sebatpm/features/projects/data/projects_repository.dart';
 import 'package:sebatpm/features/projects/projects_scope.dart';
@@ -98,6 +99,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
                 onOpenChannel: (id) => _openChannelRequests.value = id,
                 onOpenTask: _openTaskById,
                 onForeground: _showForegroundPush,
+                localNotifier: DeviceLocalNotifier(),
               )
             : null);
   }
