@@ -38,8 +38,7 @@ Future<List<PendingAttachment>> pickAttachmentsFromDevice() async {
   final files = await FilePicker.pickFiles();
   final picked = <PendingAttachment>[];
   for (final file in files) {
-    final mimeType =
-        lookupMimeType(file.name) ?? 'application/octet-stream';
+    final mimeType = lookupMimeType(file.name) ?? 'application/octet-stream';
     final size = await file.length() ?? 0;
     picked.add(
       PendingAttachment(

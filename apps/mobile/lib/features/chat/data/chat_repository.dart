@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
@@ -61,14 +62,14 @@ class FirestoreChatRepository implements ChatRepository {
         .where('workspaceId', isEqualTo: workspaceId)
         .snapshots()
         .map((snap) {
-      final channels = snap.docs.map(_channelFromDoc).toList()
-        ..sort((a, b) {
-          if (a.type != b.type && a.type == ChannelType.general) return -1;
-          if (a.type != b.type && b.type == ChannelType.general) return 1;
-          return a.name.compareTo(b.name);
+          final channels = snap.docs.map(_channelFromDoc).toList()
+            ..sort((a, b) {
+              if (a.type != b.type && a.type == ChannelType.general) return -1;
+              if (a.type != b.type && b.type == ChannelType.general) return 1;
+              return a.name.compareTo(b.name);
+            });
+          return channels;
         });
-      return channels;
-    });
   }
 
   @override
@@ -120,9 +121,7 @@ class FirestoreChatRepository implements ChatRepository {
         .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
-        .map(
-          (snap) => snap.docs.reversed.map(_messageFromDoc).toList(),
-        );
+        .map((snap) => snap.docs.reversed.map(_messageFromDoc).toList());
   }
 
   @override
@@ -169,7 +168,8 @@ class FirestoreChatRepository implements ChatRepository {
         throw ChatException('${a.name} is larger than 10 MB.');
       }
       final attachmentId = _db.collection('attachments').doc().id;
-      final path = 'channels/$channelId/${messageRef.id}/$attachmentId/'
+      final path =
+          'channels/$channelId/${messageRef.id}/$attachmentId/'
           '${AttachmentRules.safeFileName(a.name)}';
       final String url;
       try {
@@ -266,6 +266,8 @@ class FirestoreChatRepository implements ChatRepository {
       name: data['name'] as String? ?? doc.id,
       type: ChannelType.parse(data['type'] as String?),
       createdBy: data['createdBy'] as String?,
+      projectId: data['projectId'] as String?,
+      projectName: data['projectName'] as String?,
     );
   }
 
@@ -288,6 +290,8 @@ class FirestoreChatRepository implements ChatRepository {
         for (final id in (data['mentionIds'] as List?) ?? const [])
           if (id is String) id,
       ],
+      taskRef: TaskRef.fromMap(data['taskRef']),
+      boardEvent: BoardEvent.fromMap(data['boardEvent']),
     );
   }
 }

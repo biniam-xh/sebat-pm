@@ -1,14 +1,14 @@
 import 'package:sebatpm/data/integration/task_ref.dart';
 
-/// PM calls this contract; Chat owns the message write schema.
-///
-/// Stub until Track I (T-020) wires Firestore.
+/// PM calls this contract; Chat owns the message write schema (T-020).
 abstract interface class BoardChannelPoster {
   Future<void> postStatusChange({
     required String channelId,
     required TaskRef task,
     required TaskStatus fromStatus,
     required TaskStatus toStatus,
+    required String actorUid,
+    required String actorName,
   });
 }
 
@@ -22,5 +22,7 @@ class NoOpBoardChannelPoster implements BoardChannelPoster {
     required TaskRef task,
     required TaskStatus fromStatus,
     required TaskStatus toStatus,
+    required String actorUid,
+    required String actorName,
   }) async {}
 }

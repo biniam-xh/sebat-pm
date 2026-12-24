@@ -31,11 +31,11 @@ class FakeAttachmentStorage implements AttachmentStorage {
 }
 
 PendingAttachment file(String name, String mime, int size) => PendingAttachment(
-      name: name,
-      mimeType: mime,
-      sizeBytes: size,
-      readBytes: () async => Uint8List(size),
-    );
+  name: name,
+  mimeType: mime,
+  sizeBytes: size,
+  readBytes: () async => Uint8List(size),
+);
 
 void main() {
   late FakeFirebaseFirestore db;
@@ -84,10 +84,17 @@ void main() {
       );
       expect(
         AttachmentRules.validate(
-            name: 'e.pdf', mimeType: 'application/pdf', sizeBytes: 0),
+          name: 'e.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 0,
+        ),
         isNotNull,
       );
-      for (final mime in ['application/x-msdownload', 'image/svg+xml', 'video/mp4']) {
+      for (final mime in [
+        'application/x-msdownload',
+        'image/svg+xml',
+        'video/mp4',
+      ]) {
         expect(
           AttachmentRules.validate(name: 'x', mimeType: mime, sizeBytes: 10),
           isNotNull,
@@ -97,8 +104,10 @@ void main() {
     });
 
     test('safe file names', () {
-      expect(AttachmentRules.safeFileName('my report (v2).pdf'),
-          'my_report__v2_.pdf');
+      expect(
+        AttachmentRules.safeFileName('my report (v2).pdf'),
+        'my_report__v2_.pdf',
+      );
       expect(AttachmentRules.safeFileName('../../etc'), '.._.._etc');
     });
   });
@@ -122,7 +131,10 @@ void main() {
       expect(message.attachments.last.sizeBytes, 4096);
 
       final a = message.attachments.first;
-      expect(a.storagePath, startsWith('channels/$general/${message.id}/${a.id}/'));
+      expect(
+        a.storagePath,
+        startsWith('channels/$general/${message.id}/${a.id}/'),
+      );
       expect(a.downloadUrl, 'https://files.example/${a.storagePath}');
       expect(storage.uploads[a.storagePath], 'image/png');
 
@@ -130,27 +142,33 @@ void main() {
       expect(meta.data()?['uploadedBy'], 'me');
       expect(meta.data()?['messageId'], message.id);
 
-      final raw = await db.doc('channels/$general/messages/${message.id}').get();
-      expect(raw.data()?['attachmentIds'], [for (final x in message.attachments) x.id]);
+      final raw = await db
+          .doc('channels/$general/messages/${message.id}')
+          .get();
+      expect(raw.data()?['attachmentIds'], [
+        for (final x in message.attachments) x.id,
+      ]);
     });
 
-    test('attachment-only message is accepted; empty text-only is not',
-        () async {
-      await repo.sendMessage(
-        channelId: general,
-        bodyMd: '  ',
-        author: me,
-        attachments: [file('a.txt', 'text/plain', 5)],
-      );
-      final messages = await repo.watchMessages(general).first;
-      expect(messages.single.bodyMd, isEmpty);
-      expect(messages.single.attachments, hasLength(1));
+    test(
+      'attachment-only message is accepted; empty text-only is not',
+      () async {
+        await repo.sendMessage(
+          channelId: general,
+          bodyMd: '  ',
+          author: me,
+          attachments: [file('a.txt', 'text/plain', 5)],
+        );
+        final messages = await repo.watchMessages(general).first;
+        expect(messages.single.bodyMd, isEmpty);
+        expect(messages.single.attachments, hasLength(1));
 
-      expect(
-        () => repo.sendMessage(channelId: general, bodyMd: ' ', author: me),
-        throwsA(isA<ChatException>()),
-      );
-    });
+        expect(
+          () => repo.sendMessage(channelId: general, bodyMd: ' ', author: me),
+          throwsA(isA<ChatException>()),
+        );
+      },
+    );
 
     test('rejects invalid attachments before uploading anything', () async {
       for (final bad in [
@@ -182,36 +200,42 @@ void main() {
       );
       await expectLater(
         repo.sendMessage(
-            channelId: general, bodyMd: '', author: me, attachments: [liar]),
+          channelId: general,
+          bodyMd: '',
+          author: me,
+          attachments: [liar],
+        ),
         throwsA(isA<ChatException>()),
       );
       expect(storage.uploads, isEmpty);
     });
 
-    test('a refused upload surfaces a clear message and stores nothing',
-        () async {
-      final refusing = FirestoreChatRepository(
-        db,
-        storage: _RefusingStorage(),
-      );
-      await expectLater(
-        refusing.sendMessage(
-          channelId: general,
-          bodyMd: 'x',
-          author: me,
-          attachments: [file('a.png', 'image/png', 10)],
-        ),
-        throwsA(
-          isA<ChatException>().having(
-            (e) => e.message,
-            'message',
-            'Upload of a.png was refused. Check the file type and size.',
+    test(
+      'a refused upload surfaces a clear message and stores nothing',
+      () async {
+        final refusing = FirestoreChatRepository(
+          db,
+          storage: _RefusingStorage(),
+        );
+        await expectLater(
+          refusing.sendMessage(
+            channelId: general,
+            bodyMd: 'x',
+            author: me,
+            attachments: [file('a.png', 'image/png', 10)],
           ),
-        ),
-      );
-      expect(await repo.watchMessages(general).first, isEmpty);
-      expect((await db.collection('attachments').get()).docs, isEmpty);
-    });
+          throwsA(
+            isA<ChatException>().having(
+              (e) => e.message,
+              'message',
+              'Upload of a.png was refused. Check the file type and size.',
+            ),
+          ),
+        );
+        expect(await repo.watchMessages(general).first, isEmpty);
+        expect((await db.collection('attachments').get()).docs, isEmpty);
+      },
+    );
 
     test('without storage, attachments are unavailable', () async {
       final noStorage = FirestoreChatRepository(db);
@@ -256,46 +280,69 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('attach a file, send it alone, and see it in the channel',
-        (tester) async {
-      await pumpChat(tester, () => [file('notes.pdf', 'application/pdf', 3000)]);
+    testWidgets('attach a file, send it alone, and see it in the channel', (
+      tester,
+    ) async {
+      await pumpChat(
+        tester,
+        () => [file('notes.pdf', 'application/pdf', 3000)],
+      );
 
       await tester.tap(find.byTooltip('Attach'));
       await settle(tester);
-      expect(find.text('notes.pdf · 3 KB'), findsOneWidget,
-          reason: 'pending chip in composer');
+      expect(
+        find.text('notes.pdf · 3 KB'),
+        findsOneWidget,
+        reason: 'pending chip in composer',
+      );
 
       final send = find.widgetWithIcon(IconButton, Icons.send);
-      expect(tester.widget<IconButton>(send).onPressed, isNotNull,
-          reason: 'attachment alone can be sent');
+      expect(
+        tester.widget<IconButton>(send).onPressed,
+        isNotNull,
+        reason: 'attachment alone can be sent',
+      );
       await tester.tap(send);
       await settle(tester);
 
       expect(find.byType(InputChip), findsNothing, reason: 'composer cleared');
-      expect(find.widgetWithText(ActionChip, 'notes.pdf · 3 KB'), findsOneWidget);
+      expect(
+        find.widgetWithText(ActionChip, 'notes.pdf · 3 KB'),
+        findsOneWidget,
+      );
       expect(find.byTooltip('Open notes.pdf'), findsOneWidget);
       expect(storage.uploads, hasLength(1));
     });
 
-    testWidgets('oversize and unsupported files are rejected with a message',
-        (tester) async {
-      await pumpChat(tester, () => [
-            file('huge.png', 'image/png', AttachmentRules.maxBytes + 1),
-            file('tool.exe', 'application/x-msdownload', 10),
-          ]);
+    testWidgets('oversize and unsupported files are rejected with a message', (
+      tester,
+    ) async {
+      await pumpChat(
+        tester,
+        () => [
+          file('huge.png', 'image/png', AttachmentRules.maxBytes + 1),
+          file('tool.exe', 'application/x-msdownload', 10),
+        ],
+      );
 
       await tester.tap(find.byTooltip('Attach'));
       await settle(tester);
 
       expect(find.byType(InputChip), findsNothing);
-      expect(find.textContaining('huge.png is larger than 10 MB.'), findsOneWidget);
-      expect(find.textContaining('tool.exe: this file type is not supported.'),
-          findsOneWidget);
+      expect(
+        find.textContaining('huge.png is larger than 10 MB.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('tool.exe: this file type is not supported.'),
+        findsOneWidget,
+      );
       expect(storage.uploads, isEmpty);
     });
 
-    testWidgets('a pending attachment can be removed before sending',
-        (tester) async {
+    testWidgets('a pending attachment can be removed before sending', (
+      tester,
+    ) async {
       await pumpChat(tester, () => [file('a.txt', 'text/plain', 10)]);
 
       await tester.tap(find.byTooltip('Attach'));

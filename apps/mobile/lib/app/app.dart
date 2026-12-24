@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:sebatpm/app/app_shell.dart';
 import 'package:sebatpm/app/router.dart';
 import 'package:sebatpm/app/theme.dart';
+import 'package:sebatpm/data/integration/board_channel_poster.dart';
+import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/auth/auth_gate.dart';
 import 'package:sebatpm/features/auth/auth_repository.dart';
@@ -14,9 +16,13 @@ import 'package:sebatpm/features/auth/auth_scope.dart';
 import 'package:sebatpm/features/auth/firebase_auth_repository.dart';
 import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
+import 'package:sebatpm/features/chat/data/chat_integration.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
 import 'package:sebatpm/features/notifications/notifications_scope.dart';
 import 'package:sebatpm/features/notifications/push_registrar.dart';
+import 'package:sebatpm/features/projects/data/project_models.dart';
+import 'package:sebatpm/features/projects/data/projects_repository.dart';
+import 'package:sebatpm/features/projects/projects_scope.dart';
 
 /// App bootstrap: theme + auth gate + routing stubs.
 class SebatPmApp extends StatefulWidget {
@@ -48,11 +54,15 @@ class SebatPmApp extends StatefulWidget {
 
 class _SebatPmAppState extends State<SebatPmApp> {
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  final _navigatorKey = GlobalKey<NavigatorState>();
   final _openChannelRequests = ValueNotifier<String?>(null);
 
   late final AuthRepository _auth;
   late final FirebaseFirestore? _db;
   late final ChatRepository? _chat;
+  late final ProjectsRepository? _projects;
+  late final FirestoreChannelDirectory? _channelDirectory;
+  late final FirestoreBoardChannelPoster? _boardPoster;
   late final PushRegistrar? _push;
 
   @override
@@ -60,15 +70,25 @@ class _SebatPmAppState extends State<SebatPmApp> {
     super.initState();
     final firebaseReady = Firebase.apps.isNotEmpty;
     _auth = widget.authRepository ?? FirebaseAuthRepository();
-    _db = widget.firestore ??
-        (firebaseReady ? FirebaseFirestore.instance : null);
-    final storage = widget.attachmentStorage ??
+    _db =
+        widget.firestore ?? (firebaseReady ? FirebaseFirestore.instance : null);
+    final storage =
+        widget.attachmentStorage ??
         (firebaseReady
             ? FirebaseAttachmentStorage(FirebaseStorage.instance)
             : null);
     final db = _db;
-    _chat = db == null ? null : FirestoreChatRepository(db, storage: storage);
-    _push = widget.pushRegistrar ??
+    final chat = db == null
+        ? null
+        : FirestoreChatRepository(db, storage: storage);
+    _chat = chat;
+    _projects = db == null ? null : FirestoreProjectsRepository(db);
+    _channelDirectory = db == null || chat == null
+        ? null
+        : FirestoreChannelDirectory(db, chat);
+    _boardPoster = db == null ? null : FirestoreBoardChannelPoster(db);
+    _push =
+        widget.pushRegistrar ??
         (firebaseReady && db != null
             ? FirebasePushRegistrar(
                 messaging: FirebaseMessaging.instance,
@@ -100,9 +120,33 @@ class _SebatPmAppState extends State<SebatPmApp> {
     );
   }
 
+  /// Current user as Projects sees it (keeps that feature auth-agnostic).
+  ProjectActor? _projectActor() {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    return ProjectActor(
+      uid: user.uid,
+      displayName: user.displayName ?? user.email ?? 'Member',
+    );
+  }
+
+  /// From Projects into Chat: close pushed PM screens, then open the channel.
+  void _openChannel(String channelId) {
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    _openChannelRequests.value = channelId;
+  }
+
+  void _openTask(TaskRef task) => _navigatorKey.currentState?.pushNamed(
+    AppRoutes.pmTaskPath(task.projectId, task.taskId),
+  );
+
+  void _openProject(String projectId) =>
+      _navigatorKey.currentState?.pushNamed(AppRoutes.pmProjectPath(projectId));
+
   @override
   Widget build(BuildContext context) {
     Widget app = MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'SebatPM',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
@@ -123,6 +167,20 @@ class _SebatPmAppState extends State<SebatPmApp> {
         repository: chat,
         workspaceId: TeamBootstrap.defaultTeamId,
         openChannelRequests: _openChannelRequests,
+        onOpenTask: _projects == null ? null : _openTask,
+        onOpenProject: _projects == null ? null : _openProject,
+        child: app,
+      );
+    }
+    final projects = _projects;
+    if (projects != null) {
+      app = ProjectsScope(
+        repository: projects,
+        workspaceId: TeamBootstrap.defaultTeamId,
+        actor: _projectActor,
+        poster: _boardPoster ?? const NoOpBoardChannelPoster(),
+        channels: _channelDirectory,
+        onOpenChannel: _chat == null ? null : _openChannel,
         child: app,
       );
     }

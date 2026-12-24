@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:sebatpm/data/integration/task_ref.dart';
+
 /// Channel types from the canonical domain terms.
 enum ChannelType {
   general,
@@ -7,9 +9,9 @@ enum ChannelType {
   standup;
 
   static ChannelType parse(String? value) => ChannelType.values.firstWhere(
-        (t) => t.name == value,
-        orElse: () => ChannelType.custom,
-      );
+    (t) => t.name == value,
+    orElse: () => ChannelType.custom,
+  );
 }
 
 class Channel {
@@ -19,6 +21,8 @@ class Channel {
     required this.name,
     required this.type,
     this.createdBy,
+    this.projectId,
+    this.projectName,
   });
 
   final String id;
@@ -26,6 +30,10 @@ class Channel {
   final String name;
   final ChannelType type;
   final String? createdBy;
+
+  /// Linked project (T-021); [projectName] is denormalized for the header.
+  final String? projectId;
+  final String? projectName;
 }
 
 class ChatMessage {
@@ -37,6 +45,8 @@ class ChatMessage {
     this.createdAt,
     this.attachments = const [],
     this.mentionIds = const [],
+    this.taskRef,
+    this.boardEvent,
   });
 
   final String id;
@@ -53,6 +63,48 @@ class ChatMessage {
 
   /// Uids mentioned in [bodyMd] (T-023).
   final List<String> mentionIds;
+
+  /// Task shown as a chip/card (T-019).
+  final TaskRef? taskRef;
+
+  /// Set when this is a board status post (T-020).
+  final BoardEvent? boardEvent;
+}
+
+/// `boardEvent` on a message: a task moved between board columns (T-020).
+class BoardEvent {
+  const BoardEvent({
+    required this.projectId,
+    required this.taskId,
+    this.fromStatus,
+    required this.toStatus,
+  });
+
+  final String projectId;
+  final String taskId;
+  final TaskStatus? fromStatus;
+  final TaskStatus toStatus;
+
+  Map<String, Object?> toMap() => {
+    'projectId': projectId,
+    'taskId': taskId,
+    'fromStatus': fromStatus?.wireName,
+    'toStatus': toStatus.wireName,
+  };
+
+  static BoardEvent? fromMap(Object? map) {
+    if (map is! Map) return null;
+    final projectId = map['projectId'];
+    final taskId = map['taskId'];
+    final to = TaskStatus.tryParse(map['toStatus']);
+    if (projectId is! String || taskId is! String || to == null) return null;
+    return BoardEvent(
+      projectId: projectId,
+      taskId: taskId,
+      fromStatus: TaskStatus.tryParse(map['fromStatus']),
+      toStatus: to,
+    );
+  }
 }
 
 /// A workspace member as Chat shows them (from `users/{uid}`).
@@ -123,16 +175,17 @@ abstract final class MentionText {
     int limit = 5,
   }) {
     final q = query.toLowerCase();
-    final matches = members
-        .where((m) => m.uid != excludeUid)
-        .where((m) => m.displayName.toLowerCase().contains(q))
-        .toList()
-      ..sort((a, b) {
-        final aStarts = a.displayName.toLowerCase().startsWith(q) ? 0 : 1;
-        final bStarts = b.displayName.toLowerCase().startsWith(q) ? 0 : 1;
-        if (aStarts != bStarts) return aStarts - bStarts;
-        return a.displayName.compareTo(b.displayName);
-      });
+    final matches =
+        members
+            .where((m) => m.uid != excludeUid)
+            .where((m) => m.displayName.toLowerCase().contains(q))
+            .toList()
+          ..sort((a, b) {
+            final aStarts = a.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+            final bStarts = b.displayName.toLowerCase().startsWith(q) ? 0 : 1;
+            if (aStarts != bStarts) return aStarts - bStarts;
+            return a.displayName.compareTo(b.displayName);
+          });
     return matches.take(limit).toList();
   }
 }
@@ -158,13 +211,13 @@ class MessageAttachment {
   bool get isImage => AttachmentRules.isImage(mimeType);
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'name': name,
-        'mimeType': mimeType,
-        'sizeBytes': sizeBytes,
-        'storagePath': storagePath,
-        'downloadUrl': downloadUrl,
-      };
+    'id': id,
+    'name': name,
+    'mimeType': mimeType,
+    'sizeBytes': sizeBytes,
+    'storagePath': storagePath,
+    'downloadUrl': downloadUrl,
+  };
 
   static MessageAttachment? fromMap(Object? raw) {
     if (raw is! Map) return null;
@@ -258,7 +311,9 @@ abstract final class AttachmentRules {
   static String safeFileName(String name) {
     final cleaned = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
     if (cleaned.isEmpty) return 'file';
-    return cleaned.length > 100 ? cleaned.substring(cleaned.length - 100) : cleaned;
+    return cleaned.length > 100
+        ? cleaned.substring(cleaned.length - 100)
+        : cleaned;
   }
 }
 

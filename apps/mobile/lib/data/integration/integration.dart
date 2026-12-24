@@ -4,5 +4,6 @@
 library;
 
 export 'board_channel_poster.dart';
+export 'channel_directory.dart';
 export 'channel_ref.dart';
 export 'task_ref.dart';

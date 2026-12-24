@@ -1,5 +1,2 @@
 /// App shell modes. Cold start defaults to [chat].
-enum AppMode {
-  chat,
-  projects,
-}
+enum AppMode { chat, projects }

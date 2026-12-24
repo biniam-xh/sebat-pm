@@ -35,17 +35,21 @@ class FakePushRegistrar implements PushRegistrar {
 void main() {
   group('MentionText.encode', () {
     test('turns picked @names into mention links and collects uids', () {
-      final r = MentionText.encode(
-        'hi @Ann Lee and @Bob, see @Ann Lee',
-        {'u1': 'Ann Lee', 'u2': 'Bob', 'u3': 'Cara'},
-      );
+      final r = MentionText.encode('hi @Ann Lee and @Bob, see @Ann Lee', {
+        'u1': 'Ann Lee',
+        'u2': 'Bob',
+        'u3': 'Cara',
+      });
       expect(
         r.bodyMd,
         'hi [@Ann Lee](mention:u1) and [@Bob](mention:u2), '
         'see [@Ann Lee](mention:u1)',
       );
-      expect(r.mentionIds, unorderedEquals(['u1', 'u2']),
-          reason: 'Cara was picked then deleted from the text');
+      expect(
+        r.mentionIds,
+        unorderedEquals(['u1', 'u2']),
+        reason: 'Cara was picked then deleted from the text',
+      );
     });
 
     test('longest name wins when one name prefixes another', () {
@@ -114,8 +118,10 @@ void main() {
       await db.doc('users/bob').set({'displayName': 'Bob'});
     });
 
-    Future<void> pumpChat(WidgetTester tester,
-        {ValueNotifier<String?>? requests}) async {
+    Future<void> pumpChat(
+      WidgetTester tester, {
+      ValueNotifier<String?>? requests,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -131,15 +137,19 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('type @, pick a member, send: stored with mentionIds',
-        (tester) async {
+    testWidgets('type @, pick a member, send: stored with mentionIds', (
+      tester,
+    ) async {
       await pumpChat(tester);
 
       await tester.enterText(find.byType(TextField), 'hey @an');
       await settle(tester);
       expect(find.widgetWithText(ListTile, 'Ann Lee'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Mia'), findsNothing,
-          reason: 'cannot mention yourself');
+      expect(
+        find.widgetWithText(ListTile, 'Mia'),
+        findsNothing,
+        reason: 'cannot mention yourself',
+      );
 
       await tester.tap(find.widgetWithText(ListTile, 'Ann Lee'));
       await settle(tester);
@@ -147,7 +157,9 @@ void main() {
       expect(field.controller!.text, 'hey @Ann Lee ');
 
       await tester.enterText(
-          find.byType(TextField), '${field.controller!.text}ship it');
+        find.byType(TextField),
+        '${field.controller!.text}ship it',
+      );
       await settle(tester);
       await tester.tap(find.widgetWithIcon(IconButton, Icons.send));
       await settle(tester);
@@ -158,7 +170,10 @@ void main() {
       expect(data['mentionIds'], ['ann']);
       // Rendered as "@Ann Lee", not as raw markdown.
       expect(find.textContaining('mention:', findRichText: true), findsNothing);
-      expect(find.textContaining('@Ann Lee', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('@Ann Lee', findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testWidgets('messages that mention me are marked', (tester) async {
@@ -179,10 +194,12 @@ void main() {
       expect(find.byKey(const ValueKey('mentions-me')), findsOneWidget);
     });
 
-    testWidgets('an open-channel request selects that channel',
-        (tester) async {
+    testWidgets('an open-channel request selects that channel', (tester) async {
       await repo.createChannel(
-          workspaceId: 'default', rawName: 'eng', author: me);
+        workspaceId: 'default',
+        rawName: 'eng',
+        author: me,
+      );
       final requests = ValueNotifier<String?>(null);
       await pumpChat(tester, requests: requests);
       expect(find.text('Message #general'), findsOneWidget);
@@ -195,17 +212,20 @@ void main() {
     });
   });
 
-  testWidgets('app registers push on sign-in and unregisters on sign-out',
-      (tester) async {
+  testWidgets('app registers push on sign-in and unregisters on sign-out', (
+    tester,
+  ) async {
     final auth = FakeAuthRepository.signedIn(uid: 'u42');
     addTearDown(auth.dispose);
     final push = FakePushRegistrar();
 
-    await tester.pumpWidget(SebatPmApp(
-      authRepository: auth,
-      firestore: FakeFirebaseFirestore(),
-      pushRegistrar: push,
-    ));
+    await tester.pumpWidget(
+      SebatPmApp(
+        authRepository: auth,
+        firestore: FakeFirebaseFirestore(),
+        pushRegistrar: push,
+      ),
+    );
     await settle(tester);
     expect(push.registered, ['u42']);
 

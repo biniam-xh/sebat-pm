@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
 
 /// Provides Chat its repository and active workspace.
@@ -12,6 +13,8 @@ class ChatScope extends InheritedWidget {
     required this.repository,
     required this.workspaceId,
     this.openChannelRequests,
+    this.onOpenTask,
+    this.onOpenProject,
     required super.child,
   });
 
@@ -21,6 +24,13 @@ class ChatScope extends InheritedWidget {
   /// Set to a channel id to open it (e.g. from a notification tap, T-023).
   final ValueNotifier<String?>? openChannelRequests;
 
+  /// Opens a task from a chat chip (T-019). The app wires this to Projects,
+  /// so Chat never imports PM widgets; null hides the "Open task" action.
+  final void Function(TaskRef task)? onOpenTask;
+
+  /// Opens a channel's linked project (T-021); null hides the shortcut.
+  final void Function(String projectId)? onOpenProject;
+
   static ChatScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ChatScope>();
 
@@ -28,5 +38,7 @@ class ChatScope extends InheritedWidget {
   bool updateShouldNotify(ChatScope oldWidget) =>
       repository != oldWidget.repository ||
       workspaceId != oldWidget.workspaceId ||
-      openChannelRequests != oldWidget.openChannelRequests;
+      openChannelRequests != oldWidget.openChannelRequests ||
+      onOpenTask != oldWidget.onOpenTask ||
+      onOpenProject != oldWidget.onOpenProject;
 }

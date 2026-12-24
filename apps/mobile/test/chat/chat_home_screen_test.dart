@@ -9,7 +9,7 @@ import 'package:sebatpm/features/chat/chat_home_screen.dart';
 import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
-import 'package:sebatpm/features/chat/person_avatar.dart';
+import 'package:sebatpm/core/widgets/person_avatar.dart';
 
 const me = ChatAuthor(uid: 'me', displayName: 'Mia');
 

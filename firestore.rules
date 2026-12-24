@@ -62,11 +62,83 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Everything else (workspaces, projects, ...). Excludes collections with
-    // their own rules above, because overlapping matches are OR'd.
+    function str(v, min, max) {
+      return v is string && v.size() >= min && v.size() <= max;
+    }
+
+    function optColor(d) {
+      return !('color' in d) || d.color == null || d.color is int;
+    }
+
+    // Projects (T-007) with epics (T-008), tags (T-009), tasks (T-010/T-011).
+    // Shared-team MVP: any signed-in member may edit; nothing is deleted
+    // (archive instead).
+    match /projects/{projectId} {
+      function validProject(d) {
+        return d.workspaceId is string
+          && str(d.name, 1, 80)
+          && str(d.description, 0, 500)
+          && d.archived is bool
+          && (!('postBoardEvents' in d) || d.postBoardEvents is bool)
+          && (!('channelId' in d) || d.channelId is string)
+          && (!('channelName' in d) || d.channelName is string);
+      }
+
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && validProject(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if signedIn()
+        && validProject(request.resource.data)
+        && request.resource.data.diff(resource.data).unchangedKeys()
+             .hasAll(['workspaceId', 'createdBy']);
+      allow delete: if false;
+
+      match /epics/{epicId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && str(request.resource.data.title, 1, 120)
+          && str(request.resource.data.description, 0, 500)
+          && optColor(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /tags/{tagId} {
+        allow read: if signedIn();
+        allow create, update: if signedIn()
+          && str(request.resource.data.name, 1, 30)
+          && request.resource.data.color is int;
+        allow delete: if false;
+      }
+
+      match /tasks/{taskId} {
+        function validTask(d) {
+          return str(d.title, 1, 200)
+            && str(d.descriptionMd, 0, 10000)
+            && d.status in ['backlog', 'ready', 'in_progress', 'in_review', 'done']
+            && (d.epicId == null || d.epicId is string)
+            && d.assigneeIds is list && d.assigneeIds.size() <= 20
+            && d.tagIds is list && d.tagIds.size() <= 20
+            && d.archived is bool;
+        }
+
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && validTask(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if signedIn()
+          && validTask(request.resource.data)
+          && request.resource.data.diff(resource.data).unchangedKeys()
+               .hasAll(['createdBy']);
+        allow delete: if false;
+      }
+    }
+
+    // Everything else (workspaces, ...). Excludes collections with their own
+    // rules above, because overlapping matches are OR'd.
     match /{collection}/{document=**} {
       allow read, write: if signedIn()
-        && !(collection in ['users', 'channels', 'attachments']);
+        && !(collection in ['users', 'channels', 'attachments', 'projects']);
     }
   }
 }

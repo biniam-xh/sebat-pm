@@ -6,10 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// path always creates one default workspace named "Sebat" and ensures the
 /// default channel `#general` exists for it.
 class TeamBootstrap {
-  const TeamBootstrap({
-    this.teamId = defaultTeamId,
-    this.firestore,
-  });
+  const TeamBootstrap({this.teamId = defaultTeamId, this.firestore});
 
   static const defaultTeamId = 'default';
   static const defaultWorkspaceName = 'Sebat';

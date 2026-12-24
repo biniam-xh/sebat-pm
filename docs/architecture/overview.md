@@ -76,11 +76,11 @@ workspaces/{workspaceId}
 
 channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per workspace)
   workspaceId, name, type: general | custom | standup,
-  projectId?, createdBy, createdAt
+  projectId?, projectName? (denormalized, T-021), createdBy, createdAt
   messages/{messageId}
     bodyMd, authorId, authorName (denormalized at send), attachmentIds[],
     attachments[] ({id, name, mimeType, sizeBytes, storagePath, downloadUrl}, denormalized), mentionIds[],
-    taskRef?: { taskId, title, status },
+    taskRef?: { projectId, taskId, title, status },
     boardEvent?: { projectId, taskId, fromStatus?, toStatus? },
     standupRunId?, createdAt
 
@@ -95,7 +95,8 @@ standupRuns/{runId}
     text, taskIds[], respondedAt | skippedAt
 
 projects/{projectId}
-  name, description, archived, channelId?,
+  workspaceId, name, description, archived, createdBy,
+  channelId?, channelName? (denormalized, T-021), postBoardEvents (default true, T-020),
   createdAt, updatedAt
   epics/{epicId}
     title, description, color, createdAt
@@ -165,14 +166,16 @@ Parked until later phase: standup *scheduler* + reminder schedulers (channel `#s
 - `AppMode.chat` | `AppMode.projects` segmented control on shell.
 - Cold start → Chat → prefer the default workspace’s `#general`.
 - Workspace switcher can be added later; the route model should be workspace-aware.
-- Routes: `/workspaces/:workspaceId/chat/:channelId`, `/workspaces/:workspaceId/pm/projects/:projectId`, `/workspaces/:workspaceId/pm/tasks/:taskId`.
+- Routes: `/workspaces/:workspaceId/chat/:channelId`, `/workspaces/:workspaceId/pm/projects/:projectId`, `/workspaces/:workspaceId/pm/projects/:projectId/tasks/:taskId` (tasks live under their project). MVP implements the single-workspace form `/pm/projects/:projectId[/tasks/:taskId]`.
 
 ### Integration contracts (`lib/data/integration/`)
 
-- `TaskRef` — taskId, title, status  
+- `TaskRef` — projectId, taskId, title, status  
 - `ChannelRef` — channelId, name  
-- `BoardChannelPoster` / `postBoardEventToChannel(...)` — PM calls; Chat owns message schema  
-- Chat never imports PM widgets; PM never imports Chat widgets  
+- `BoardChannelPoster.postStatusChange(...)` — PM calls on a board move when the project is linked and `postBoardEvents` is on; Chat implements it (writes a message with `taskRef` + `boardEvent`)  
+- `ChannelDirectory` — channel list + `link`/`unlink` (transaction keeps `projects.channelId` and `channels.projectId` consistent, clearing stale links on both sides); Chat implements it  
+- Chat → PM navigation goes through `ChatScope.onOpenTask` / `onOpenProject`; PM → Chat through `ProjectsScope.onOpenChannel`, all wired in `app/`  
+- Chat never imports PM widgets; PM never imports Chat widgets (tests enforce both)  
 
 ### Other
 

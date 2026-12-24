@@ -16,13 +16,14 @@ class FirebaseAuthRepository implements AuthRepository {
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
     GoogleSignIn? googleSignIn,
-  })  : _auth = auth ?? FirebaseAuth.instance,
-        _firestore = firestore ?? FirebaseFirestore.instance,
-        _googleSignIn = googleSignIn ??
-            GoogleSignIn(
-              scopes: const ['email', 'profile'],
-              serverClientId: kGoogleServerClientId,
-            );
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _firestore = firestore ?? FirebaseFirestore.instance,
+       _googleSignIn =
+           googleSignIn ??
+           GoogleSignIn(
+             scopes: const ['email', 'profile'],
+             serverClientId: kGoogleServerClientId,
+           );
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
@@ -88,16 +89,13 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<void> _upsertUserProfile(User user) async {
     final ref = _firestore.collection('users').doc(user.uid);
     final existing = await ref.get();
-    await ref.set(
-      {
-        'displayName': user.displayName,
-        'email': user.email,
-        'photoUrl': user.photoURL,
-        'updatedAt': FieldValue.serverTimestamp(),
-        if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    await ref.set({
+      'displayName': user.displayName,
+      'email': user.email,
+      'photoUrl': user.photoURL,
+      'updatedAt': FieldValue.serverTimestamp(),
+      if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   static AuthUser? _mapUser(User? user) {

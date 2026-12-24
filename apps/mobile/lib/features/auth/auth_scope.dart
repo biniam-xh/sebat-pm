@@ -4,11 +4,7 @@ import 'package:sebatpm/features/auth/auth_repository.dart';
 
 /// Inherited access to [AuthRepository] for sign-out and session helpers.
 class AuthScope extends InheritedWidget {
-  const AuthScope({
-    super.key,
-    required this.repository,
-    required super.child,
-  });
+  const AuthScope({super.key, required this.repository, required super.child});
 
   final AuthRepository repository;
 

@@ -250,7 +250,7 @@ Typing `@` in the composer suggests members; picking one inserts the mention. Me
 ### T-007 — Create and archive projects
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-005
 - **PRD:** §5.3
 - **Architecture:** §4 projects
@@ -270,7 +270,7 @@ Members can create/edit projects; archive hides from default lists.
 ### T-008 — Epics under projects
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-007
 - **PRD:** §5.3
 - **Architecture:** §4 epics
@@ -290,7 +290,7 @@ Create/edit epics within a project (title, description, optional color).
 ### T-009 — Tags create and select
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-007
 - **PRD:** §5.3
 - **Architecture:** §4 tags
@@ -310,7 +310,7 @@ Project-scoped tags with name + color; multi-select on tasks (task UI may land w
 ### T-010 — Tasks CRUD with assignees and epic
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-008, T-009
 - **PRD:** §5.3
 - **Architecture:** §4 tasks
@@ -331,7 +331,7 @@ Create/edit tasks with title, plain description (markdown rich collab later), op
 ### T-011 — Kanban board by status
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-010
 - **PRD:** §5.3, Epic C
 - **Architecture:** §4 status enum
@@ -352,7 +352,7 @@ Board with columns `backlog`, `ready`, `in_progress`, `in_review`, `done`. Drag-
 ### T-012 — Task filters (users, tags, assigned to me)
 - **Phase:** 1b
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-011
 - **PRD:** §5.3, Epic C
 - **Architecture:** §4 tasks fields
@@ -376,7 +376,7 @@ Filter board/list by assignee(s), tag(s), and “assigned to me”; optional epi
 ### T-019 — Task chip in chat + open task deep link
 - **Phase:** 2
 - **Track:** I
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-018, T-010
 - **PRD:** §5.5, Epic D
 - **Architecture:** §8 integration contracts
@@ -397,7 +397,7 @@ Render `TaskRef` chips in messages; tap navigates to task detail via router (no 
 ### T-020 — Board status → channel post
 - **Phase:** 2
 - **Track:** I
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-011, T-018, T-007
 - **PRD:** §5.5, Epic D
 - **Architecture:** §7 `onTaskStatusChanged`; §8 `postBoardEventToChannel`
@@ -418,7 +418,7 @@ When a task status changes and the project has posting enabled / linked channel,
 ### T-021 — Project ↔ channel link
 - **Phase:** 2
 - **Track:** I
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-007, T-014
 - **PRD:** §5.5, Epic D
 - **Architecture:** §4 `projectId` / `channelId`

@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:sebatpm/core/widgets/person_avatar.dart';
+import 'package:sebatpm/core/widgets/task_status_style.dart';
+import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
-import 'package:sebatpm/features/chat/person_avatar.dart';
 
 /// Chat mode: realtime channels (T-014) and messages + composer (T-018).
 ///
@@ -174,6 +176,8 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (selected?.projectId != null)
+                          _LinkedProjectChip(channel: selected!),
                       ],
                     ),
                   ),
@@ -356,6 +360,111 @@ class _ChannelPaneState extends State<_ChannelPane> {
   }
 }
 
+/// Header shortcut to the channel's linked project (T-021).
+class _LinkedProjectChip extends StatelessWidget {
+  const _LinkedProjectChip({required this.channel});
+
+  final Channel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = ChatScope.maybeOf(context)?.onOpenProject;
+    final projectId = channel.projectId!;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 160),
+      child: ActionChip(
+        avatar: const Icon(Icons.folder_outlined, size: 18),
+        tooltip: 'Open linked project',
+        label: Text(
+          channel.projectName ?? 'Project',
+          overflow: TextOverflow.ellipsis,
+        ),
+        onPressed: open == null ? null : () => open(projectId),
+      ),
+    );
+  }
+}
+
+/// Task chip/card in a message (T-019), styled after the task mockup.
+class _TaskRefCard extends StatelessWidget {
+  const _TaskRefCard({required this.task, this.subtitle, this.onOpen});
+
+  final TaskRef task;
+  final String? subtitle;
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      key: ValueKey('task-ref-${task.taskId}'),
+      constraints: const BoxConstraints(maxWidth: 360),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant),
+        color: scheme.surface,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.assignment_turned_in_outlined,
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(task.title, style: theme.textTheme.titleSmall),
+                        const SizedBox(height: 4),
+                        TaskStatusPill(status: task.status),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 4),
+                          Text(subtitle!, style: theme.textTheme.bodySmall),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (onOpen != null) const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ),
+          if (onOpen != null) ...[
+            const Divider(height: 1),
+            TextButton.icon(
+              onPressed: onOpen,
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('Open task'),
+              style: TextButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _MessageTile extends StatelessWidget {
   const _MessageTile({required this.message, this.myUid});
 
@@ -373,6 +482,9 @@ class _MessageTile extends StatelessWidget {
         : TimeOfDay.fromDateTime(message.createdAt!.toLocal()).format(context);
 
     final mentionsMe = myUid != null && message.mentionIds.contains(myUid);
+    final boardEvent = message.boardEvent;
+    final taskRef = message.taskRef;
+    final openTask = ChatScope.maybeOf(context)?.onOpenTask;
 
     return Container(
       key: mentionsMe ? const ValueKey('mentions-me') : null,
@@ -388,7 +500,15 @@ class _MessageTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PersonAvatar(uid: message.authorId, name: name),
+          if (boardEvent != null)
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: theme.colorScheme.primary,
+              foregroundColor: theme.colorScheme.onPrimary,
+              child: const Icon(Icons.view_kanban_outlined, size: 18),
+            )
+          else
+            PersonAvatar(uid: message.authorId, name: name),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -398,17 +518,33 @@ class _MessageTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        name,
+                        boardEvent != null ? 'SebatPM' : name,
                         style: theme.textTheme.titleSmall,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (boardEvent != null) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text('APP', style: theme.textTheme.labelSmall),
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     Text(time, style: theme.textTheme.bodySmall),
                   ],
                 ),
                 const SizedBox(height: 2),
-                if (message.bodyMd.isNotEmpty)
+                if (boardEvent != null)
+                  Text('Task status updated by $name')
+                else if (message.bodyMd.isNotEmpty)
                   MarkdownBody(
                     data: message.bodyMd,
                     softLineBreak: true,
@@ -437,6 +573,17 @@ class _MessageTile extends StatelessWidget {
                     child: a.isImage
                         ? _ImageAttachment(attachment: a)
                         : _FileAttachment(attachment: a),
+                  ),
+                if (taskRef != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: _TaskRefCard(
+                      task: taskRef,
+                      subtitle: boardEvent == null
+                          ? null
+                          : 'Updated by $name${time.isEmpty ? '' : ' · $time'}',
+                      onOpen: openTask == null ? null : () => openTask(taskRef),
+                    ),
                   ),
               ],
             ),
