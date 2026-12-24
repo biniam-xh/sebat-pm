@@ -131,6 +131,23 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).unchangedKeys()
                .hasAll(['createdBy']);
         allow delete: if false;
+
+        // Comments (T-013): append-only, authored as yourself; same shape and
+        // limits as channel messages.
+        match /comments/{commentId} {
+          allow read: if signedIn();
+          allow create: if signedIn()
+            && request.resource.data.authorId == request.auth.uid
+            && str(request.resource.data.bodyMd, 0, 4000)
+            && request.resource.data.attachmentIds is list
+            && request.resource.data.attachmentIds.size() <= 5
+            && request.resource.data.mentionIds is list
+            && request.resource.data.mentionIds.size() <= 20
+            && (request.resource.data.bodyMd.size() > 0
+                || request.resource.data.attachmentIds.size() > 0)
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
       }
     }
 

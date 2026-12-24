@@ -6,6 +6,7 @@ import {
   isDeadTokenError,
   previewText,
   recipientsFor,
+  taskTitleFor,
   titleFor,
   tokensByUser,
 } from "../src/mentions";
@@ -54,4 +55,13 @@ test("dead-token detection", () => {
   assert.ok(isDeadTokenError("messaging/registration-token-not-registered"));
   assert.ok(!isDeadTokenError("messaging/internal-error"));
   assert.ok(!isDeadTokenError(undefined));
+});
+
+test("task title names the author and task, trimmed, with fallbacks", () => {
+  assert.equal(taskTitleFor("Mia", "Fix login"), "Mia mentioned you on “Fix login”");
+  assert.equal(taskTitleFor("", ""), "Someone mentioned you on a task");
+  assert.equal(
+    taskTitleFor("Mia", "x".repeat(80)),
+    `Mia mentioned you on “${"x".repeat(59)}…”`,
+  );
 });

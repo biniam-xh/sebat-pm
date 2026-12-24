@@ -82,7 +82,9 @@ class _SebatPmAppState extends State<SebatPmApp> {
         ? null
         : FirestoreChatRepository(db, storage: storage);
     _chat = chat;
-    _projects = db == null ? null : FirestoreProjectsRepository(db);
+    _projects = db == null
+        ? null
+        : FirestoreProjectsRepository(db, storage: storage);
     _channelDirectory = db == null || chat == null
         ? null
         : FirestoreChannelDirectory(db, chat);
@@ -94,6 +96,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
                 messaging: FirebaseMessaging.instance,
                 db: db,
                 onOpenChannel: (id) => _openChannelRequests.value = id,
+                onOpenTask: _openTaskById,
                 onForeground: _showForegroundPush,
               )
             : null);
@@ -107,17 +110,34 @@ class _SebatPmAppState extends State<SebatPmApp> {
 
   void _showForegroundPush(ForegroundPush push) {
     final channelId = push.channelId;
+    final projectId = push.projectId;
+    final taskId = push.taskId;
+    final VoidCallback? open = projectId != null && taskId != null
+        ? () => _openTaskById(projectId, taskId)
+        : channelId != null
+        ? () => _openChannelRequests.value = channelId
+        : null;
     _messengerKey.currentState?.showSnackBar(
       SnackBar(
         content: Text(push.title),
-        action: channelId == null
+        action: open == null
             ? null
-            : SnackBarAction(
-                label: 'Open',
-                onPressed: () => _openChannelRequests.value = channelId,
-              ),
+            : SnackBarAction(label: 'Open', onPressed: open),
       ),
     );
+  }
+
+  /// Opens a task from a notification (T-013). The navigator may not exist
+  /// yet on a cold start, so wait for the first frame.
+  void _openTaskById(String projectId, String taskId) {
+    void push() => _navigatorKey.currentState?.pushNamed(
+      AppRoutes.pmTaskPath(projectId, taskId),
+    );
+    if (_navigatorKey.currentState != null) {
+      push();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => push());
+    }
   }
 
   /// Current user as Projects sees it (keeps that feature auth-agnostic).

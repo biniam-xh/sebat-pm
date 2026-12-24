@@ -112,8 +112,9 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
     } on ProjectsException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = "Couldn't save the task. Try again.");
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

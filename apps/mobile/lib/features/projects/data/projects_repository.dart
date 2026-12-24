@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:sebatpm/data/content/attachment_storage.dart';
+import 'package:sebatpm/data/content/rich_content.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/features/projects/data/project_models.dart';
 
@@ -68,12 +70,30 @@ abstract class ProjectsRepository {
   );
 
   Stream<List<Member>> watchMembers();
+
+  /// Whether comments can carry attachments (Storage is configured).
+  bool get supportsAttachments;
+
+  /// Comments on a task, oldest first (T-013).
+  Stream<List<TaskComment>> watchComments(String projectId, String taskId);
+
+  /// Uploads [attachments], then writes the comment and attachment metadata
+  /// together. Throws [ProjectsException] with a user-facing message.
+  Future<void> addComment(
+    String projectId,
+    String taskId, {
+    required String bodyMd,
+    required ProjectActor author,
+    List<PendingAttachment> attachments = const [],
+    List<String> mentionIds = const [],
+  });
 }
 
 class FirestoreProjectsRepository implements ProjectsRepository {
-  FirestoreProjectsRepository(this._db);
+  FirestoreProjectsRepository(this._db, {this._storage});
 
   final FirebaseFirestore _db;
+  final AttachmentStorage? _storage;
 
   CollectionReference<Map<String, dynamic>> get _projects =>
       _db.collection('projects');
@@ -434,6 +454,144 @@ class FirestoreProjectsRepository implements ProjectsRepository {
         );
         return list;
       });
+
+  // ---- Comments (T-013) ----------------------------------------------------
+
+  @override
+  bool get supportsAttachments => _storage != null;
+
+  CollectionReference<Map<String, dynamic>> _comments(
+    String projectId,
+    String taskId,
+  ) => _sub(projectId, 'tasks').doc(taskId).collection('comments');
+
+  @override
+  Stream<List<TaskComment>> watchComments(String projectId, String taskId) =>
+      _comments(projectId, taskId).snapshots().map((snap) {
+        final list = [
+          for (final d in snap.docs)
+            TaskComment(
+              id: d.id,
+              bodyMd: d.data()['bodyMd'] as String? ?? '',
+              authorId: d.data()['authorId'] as String? ?? '',
+              authorName: d.data()['authorName'] as String?,
+              // Pending server timestamp: show as "now".
+              createdAt: _time(d.data()['createdAt']) ?? DateTime.now(),
+              attachments: [
+                for (final raw
+                    in (d.data()['attachments'] as List?) ?? const [])
+                  ?MessageAttachment.fromMap(raw),
+              ],
+              mentionIds: _strings(d.data()['mentionIds']),
+            ),
+        ];
+        list.sort((a, b) => a.createdAt!.compareTo(b.createdAt!));
+        return list;
+      });
+
+  @override
+  Future<void> addComment(
+    String projectId,
+    String taskId, {
+    required String bodyMd,
+    required ProjectActor author,
+    List<PendingAttachment> attachments = const [],
+    List<String> mentionIds = const [],
+  }) async {
+    final body = bodyMd.trim();
+    if (body.isEmpty && attachments.isEmpty) {
+      throw const ProjectsException('Comment is empty.');
+    }
+    if (body.length > ProjectLimits.comment) {
+      throw const ProjectsException(
+        'Comment must be at most ${ProjectLimits.comment} characters.',
+      );
+    }
+    if (attachments.length > AttachmentRules.maxPerMessage) {
+      throw const ProjectsException(
+        'Attach at most ${AttachmentRules.maxPerMessage} files per comment.',
+      );
+    }
+    for (final a in attachments) {
+      final error = AttachmentRules.validate(
+        name: a.name,
+        mimeType: a.mimeType,
+        sizeBytes: a.sizeBytes,
+      );
+      if (error != null) throw ProjectsException(error);
+    }
+    final storage = _storage;
+    if (attachments.isNotEmpty && storage == null) {
+      throw const ProjectsException('Attachments are not available.');
+    }
+
+    final commentRef = _comments(projectId, taskId).doc();
+    final uploaded = <MessageAttachment>[];
+    for (final a in attachments) {
+      final bytes = await a.readBytes();
+      if (bytes.length > AttachmentRules.maxBytes) {
+        throw ProjectsException('${a.name} is larger than 10 MB.');
+      }
+      final attachmentId = _db.collection('attachments').doc().id;
+      final path =
+          'projects/$projectId/tasks/$taskId/${commentRef.id}/$attachmentId/'
+          '${AttachmentRules.safeFileName(a.name)}';
+      final String url;
+      try {
+        url = await storage!.upload(
+          path: path,
+          bytes: bytes,
+          contentType: a.mimeType,
+        );
+      } on FirebaseException catch (e) {
+        throw ProjectsException(AttachmentRules.uploadError(a.name, e.code));
+      }
+      uploaded.add(
+        MessageAttachment(
+          id: attachmentId,
+          name: a.name,
+          mimeType: a.mimeType,
+          sizeBytes: bytes.length,
+          storagePath: path,
+          downloadUrl: url,
+        ),
+      );
+    }
+
+    // Attachment metadata and the comment land together or not at all.
+    final batch = _db.batch();
+    for (final a in uploaded) {
+      batch.set(_db.collection('attachments').doc(a.id), {
+        'storagePath': a.storagePath,
+        'name': a.name,
+        'mimeType': a.mimeType,
+        'sizeBytes': a.sizeBytes,
+        'uploadedBy': author.uid,
+        'projectId': projectId,
+        'taskId': taskId,
+        'commentId': commentRef.id,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    batch.set(commentRef, {
+      'bodyMd': body,
+      'authorId': author.uid,
+      'authorName': author.displayName,
+      'attachmentIds': [for (final a in uploaded) a.id],
+      'attachments': [for (final a in uploaded) a.toMap()],
+      'mentionIds': mentionIds.toSet().take(MentionText.maxMentions).toList(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      throw ProjectsException(
+        e.code == 'permission-denied'
+            ? 'The server refused this comment.'
+            : "Couldn't post the comment (${e.code}). Try again.",
+      );
+    }
+  }
 
   // ---- Mapping helpers ---------------------------------------------------
 

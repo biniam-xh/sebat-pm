@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:sebatpm/data/content/attachment_storage.dart';
+import 'package:sebatpm/data/content/rich_content.dart';
 import 'package:sebatpm/data/integration/board_channel_poster.dart';
 import 'package:sebatpm/data/integration/channel_directory.dart';
 import 'package:sebatpm/features/projects/data/project_models.dart';
@@ -18,6 +20,7 @@ class ProjectsScope extends InheritedWidget {
     this.poster = const NoOpBoardChannelPoster(),
     this.channels,
     this.onOpenChannel,
+    this.pickAttachments = pickAttachmentsFromDevice,
     required super.child,
   });
 
@@ -36,6 +39,9 @@ class ProjectsScope extends InheritedWidget {
   /// Opens a chat channel (T-021); null hides the shortcut.
   final void Function(String channelId)? onOpenChannel;
 
+  /// Picks files for comment attachments (T-013); injectable for tests.
+  final Future<List<PendingAttachment>> Function() pickAttachments;
+
   static ProjectsScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProjectsScope>();
 
@@ -46,5 +52,6 @@ class ProjectsScope extends InheritedWidget {
       actor != oldWidget.actor ||
       poster != oldWidget.poster ||
       channels != oldWidget.channels ||
-      onOpenChannel != oldWidget.onOpenChannel;
+      onOpenChannel != oldWidget.onOpenChannel ||
+      pickAttachments != oldWidget.pickAttachments;
 }

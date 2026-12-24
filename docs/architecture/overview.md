@@ -106,11 +106,14 @@ projects/{projectId}
     title, descriptionMd, status, epicId?,
     assigneeIds[], tagIds[], createdBy,
     createdAt, updatedAt, archived
-    comments/{commentId}
-      bodyMd, authorId, attachmentIds[], mentionIds[], createdAt
+    comments/{commentId}         # T-013: same shape as channel messages
+      bodyMd, authorId, authorName, attachmentIds[], attachments[] (denormalized),
+      mentionIds[], createdAt
 
 attachments/{attachmentId}
-  storagePath, name, mimeType, sizeBytes, uploadedBy, channelId?, messageId?, createdAt
+  storagePath, name, mimeType, sizeBytes, uploadedBy,
+  channelId? + messageId? (chat) | projectId? + taskId? + commentId? (task comment),
+  createdAt
 ```
 
 Seed: ensure a default workspace named `Sebat` exists, then create a channel with `type == general` (`#general`) in that workspace. A later phase may add `#standup` as a bot-owned channel for the same workspace. The startup bootstrap should avoid creating duplicate default workspaces.
@@ -124,7 +127,7 @@ Seed: ensure a default workspace named `Sebat` exists, then create a channel wit
 ```
 attachments/{attachmentId}/...
 # or scoped:
-projects/{projectId}/tasks/{taskId}/{attachmentId}
+projects/{projectId}/tasks/{taskId}/{commentId}/{attachmentId}/{fileName}
 channels/{channelId}/{messageId}/{attachmentId}
 ```
 
@@ -145,7 +148,7 @@ When multi-workspace returns, restore membership helpers (`isMember`, `isAdmin`)
 | Function | Trigger | Behavior |
 |----------|---------|----------|
 | `ensureSeedChannels` | Deploy / first run / Auth create | Seed `#general` and `#standup` if missing |
-| `onMention` | Task/comment/message write | Detect new mentionIds → FCM deep link |
+| `onMention` | Message / task comment create | `onMessageMention` (data: `channelId`) and `onCommentMention` (data: `projectId`, `taskId`) push to mentioned members except the author; dead tokens pruned |
 | `onTaskAssigned` | Task update | Notify new assignees |
 | `onTaskStatusChanged` (opt) | Task status update | If project has `channelId` and posting enabled, write board-event message |
 

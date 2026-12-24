@@ -441,7 +441,7 @@ Allow optional link between a project and a channel; persist both sides’ refer
 ### T-013 — Markdown descriptions/comments + attachments + mentions
 - **Phase:** 3
 - **Track:** P
-- **Status:** todo
+- **Status:** in_review
 - **Depends on:** T-012
 - **PRD:** §5.3, Epic E
 - **Architecture:** §5 Storage; §7 onMention

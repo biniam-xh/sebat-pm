@@ -1,3 +1,4 @@
+import 'package:sebatpm/data/content/rich_content.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
 
 /// Who is acting in Projects (mapped from the auth session by the app shell,
@@ -10,9 +11,10 @@ class ProjectActor {
 }
 
 /// A user error the UI can show as-is.
-class ProjectsException implements Exception {
+class ProjectsException implements UserMessageException {
   const ProjectsException(this.message);
 
+  @override
   final String message;
 
   @override
@@ -129,6 +131,28 @@ class Task {
   );
 }
 
+/// `projects/{p}/tasks/{t}/comments/{c}` (T-013): markdown with mentions and
+/// attachments, same shape as a chat message.
+class TaskComment {
+  const TaskComment({
+    required this.id,
+    required this.bodyMd,
+    required this.authorId,
+    this.authorName,
+    this.createdAt,
+    this.attachments = const [],
+    this.mentionIds = const [],
+  });
+
+  final String id;
+  final String bodyMd;
+  final String authorId;
+  final String? authorName;
+  final DateTime? createdAt;
+  final List<MessageAttachment> attachments;
+  final List<String> mentionIds;
+}
+
 /// Editable task fields (create and update share them).
 class TaskDraft {
   const TaskDraft({
@@ -175,6 +199,7 @@ abstract final class ProjectLimits {
   static const taskDescription = 10000;
   static const assignees = 20;
   static const tags = 20;
+  static const comment = 4000;
 }
 
 /// Colours offered for epics and tags.

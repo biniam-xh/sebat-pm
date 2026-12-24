@@ -6,10 +6,21 @@ import 'package:flutter/foundation.dart';
 
 /// A push notification that arrived while the app was in the foreground.
 class ForegroundPush {
-  const ForegroundPush({required this.title, this.channelId});
+  const ForegroundPush({
+    required this.title,
+    this.channelId,
+    this.projectId,
+    this.taskId,
+  });
 
   final String title;
+
+  /// Set for chat mentions (T-023).
   final String? channelId;
+
+  /// Set for task comment mentions (T-013).
+  final String? projectId;
+  final String? taskId;
 }
 
 /// Device push registration (T-023). Keeps `users/{uid}.fcmTokens` in step
@@ -30,6 +41,7 @@ class FirebasePushRegistrar implements PushRegistrar {
     required this._db,
     required this.onOpenChannel,
     required this.onForeground,
+    this.onOpenTask,
   });
 
   final FirebaseMessaging _messaging;
@@ -37,6 +49,9 @@ class FirebasePushRegistrar implements PushRegistrar {
 
   /// Called with a channel id when the user taps a notification.
   final void Function(String channelId) onOpenChannel;
+
+  /// Called with a task when the user taps a task-comment mention (T-013).
+  final void Function(String projectId, String taskId)? onOpenTask;
 
   /// Called for pushes received while the app is open (Android shows none).
   final void Function(ForegroundPush push) onForeground;
@@ -94,21 +109,32 @@ class FirebasePushRegistrar implements PushRegistrar {
   }
 
   void _handleOpened(RemoteMessage message) {
-    final channelId = message.data['channelId'];
-    if (channelId is String && channelId.isNotEmpty) onOpenChannel(channelId);
+    final data = message.data;
+    final projectId = _str(data['projectId']);
+    final taskId = _str(data['taskId']);
+    if (projectId != null && taskId != null) {
+      onOpenTask?.call(projectId, taskId);
+      return;
+    }
+    final channelId = _str(data['channelId']);
+    if (channelId != null) onOpenChannel(channelId);
   }
 
   void _handleForeground(RemoteMessage message) {
     final title = message.notification?.title;
     if (title == null) return;
-    final channelId = message.data['channelId'];
+    final data = message.data;
     onForeground(
       ForegroundPush(
         title: title,
-        channelId: channelId is String ? channelId : null,
+        channelId: _str(data['channelId']),
+        projectId: _str(data['projectId']),
+        taskId: _str(data['taskId']),
       ),
     );
   }
+
+  static String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
 
   Future<void> _stopListening() async {
     for (final sub in _subs) {
