@@ -33,7 +33,7 @@ void main() {
           TeamBootstrap(firestore: db).ensureReady(),
         ]);
         expect((await db.collection('workspaces').get()).docs, hasLength(1));
-        expect((await db.collection('channels').get()).docs, hasLength(1));
+        expect((await db.collection('channels').get()).docs, hasLength(2));
       },
     );
 
@@ -57,7 +57,7 @@ void main() {
 
   group('T-014 channels', () {
     test(
-      'lists #general first, then channels by name, per workspace',
+      'lists #general, then #standup, then channels by name, per workspace',
       () async {
         await repo.createChannel(
           workspaceId: 'default',
@@ -72,7 +72,12 @@ void main() {
         await TeamBootstrap(teamId: 'ws2', firestore: db).ensureReady();
 
         final channels = await repo.watchChannels('default').first;
-        expect(channels.map((c) => c.name), ['general', 'design-team', 'eng']);
+        expect(channels.map((c) => c.name), [
+          'general',
+          'standup',
+          'design-team',
+          'eng',
+        ]);
         expect(channels.first.type, ChannelType.general);
         expect(channels.last.createdBy, 'alice');
       },

@@ -12,6 +12,7 @@ import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
+import 'package:sebatpm/features/chat/standup_settings_sheet.dart';
 
 /// Chat mode: realtime channels (T-014) and messages + composer (T-018).
 ///
@@ -21,6 +22,7 @@ class ChatHomeScreen extends StatefulWidget {
     super.key,
     this.author,
     this.pickAttachments = pickAttachmentsFromDevice,
+    this.localTimeZone = deviceTimeZone,
   });
 
   /// Signed-in sender; null disables creating channels and sending.
@@ -28,6 +30,9 @@ class ChatHomeScreen extends StatefulWidget {
 
   /// Opens a file picker; injectable for tests.
   final Future<List<PendingAttachment>> Function() pickAttachments;
+
+  /// The phone's IANA time zone for standup settings; injectable for tests.
+  final Future<String> Function() localTimeZone;
 
   @override
   State<ChatHomeScreen> createState() => _ChatHomeScreenState();
@@ -178,6 +183,14 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                         ),
                         if (selected?.projectId != null)
                           _LinkedProjectChip(channel: selected!),
+                        if (selected?.type == ChannelType.standup &&
+                            _workspaceId != null)
+                          _StandupScheduleButton(
+                            repository: repository,
+                            workspaceId: _workspaceId!,
+                            author: widget.author,
+                            localTimeZone: widget.localTimeZone,
+                          ),
                       ],
                     ),
                   ),
@@ -422,6 +435,113 @@ class _ChannelPaneState extends State<_ChannelPane> {
   }
 }
 
+/// `#standup` header button: shows the schedule and opens its settings (T-015).
+class _StandupScheduleButton extends StatefulWidget {
+  const _StandupScheduleButton({
+    required this.repository,
+    required this.workspaceId,
+    required this.author,
+    required this.localTimeZone,
+  });
+
+  final ChatRepository repository;
+  final String workspaceId;
+  final ChatAuthor? author;
+  final Future<String> Function() localTimeZone;
+
+  @override
+  State<_StandupScheduleButton> createState() => _StandupScheduleButtonState();
+}
+
+class _StandupScheduleButtonState extends State<_StandupScheduleButton> {
+  late final Stream<StandupConfig?> _config = widget.repository
+      .watchStandupConfig(widget.workspaceId);
+
+  Future<void> _edit(StandupConfig? current) async {
+    final author = widget.author;
+    if (author == null) return;
+    final next = await showStandupSettingsSheet(
+      context,
+      current: current,
+      localTimeZone: widget.localTimeZone,
+    );
+    if (next == null || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final done = next.enabled
+        ? 'Standup scheduled for ${_timeOf(next).format(context)}.'
+        : 'Standup bot turned off.';
+    try {
+      await widget.repository.saveStandupConfig(
+        workspaceId: widget.workspaceId,
+        config: next,
+        author: author,
+      );
+      messenger?.showSnackBar(SnackBar(content: Text(done)));
+    } on ChatException catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  static TimeOfDay _timeOf(StandupConfig c) =>
+      TimeOfDay(hour: c.hour, minute: c.minute);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<StandupConfig?>(
+      stream: _config,
+      builder: (context, snapshot) {
+        final config = snapshot.data;
+        final on = config?.enabled ?? false;
+        return Tooltip(
+          message: 'Standup settings',
+          child: TextButton.icon(
+            key: const ValueKey('standup-settings'),
+            onPressed: widget.author == null ? null : () => _edit(config),
+            icon: Icon(on ? Icons.alarm_on : Icons.alarm_off, size: 18),
+            label: Text(on ? _timeOf(config!).format(context) : 'Off'),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Date label above each standup kickoff (T-015).
+class _DateDivider extends StatelessWidget {
+  const _DateDivider({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: Row(
+        children: [
+          const Expanded(child: Divider()),
+          Container(
+            key: const ValueKey('standup-date'),
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              label,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer,
+              ),
+            ),
+          ),
+          const Expanded(child: Divider()),
+        ],
+      ),
+    );
+  }
+}
+
 /// Header shortcut to the channel's linked project (T-021).
 class _LinkedProjectChip extends StatelessWidget {
   const _LinkedProjectChip({required this.channel});
@@ -548,6 +668,12 @@ class _MessageTile extends StatelessWidget {
 
     final mentionsMe = myUid != null && message.mentionIds.contains(myUid);
     final boardEvent = message.boardEvent;
+    final standup = message.standup;
+    final appName = boardEvent != null
+        ? 'SebatPM'
+        : standup != null
+        ? 'Standup bot'
+        : null;
     final taskRef = message.taskRef;
     final openTask = ChatScope.maybeOf(context)?.onOpenTask;
 
@@ -565,12 +691,17 @@ class _MessageTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (boardEvent != null)
+          if (appName != null)
             CircleAvatar(
               radius: 16,
               backgroundColor: theme.colorScheme.primary,
               foregroundColor: theme.colorScheme.onPrimary,
-              child: const Icon(Icons.view_kanban_outlined, size: 18),
+              child: Icon(
+                standup != null
+                    ? Icons.smart_toy_outlined
+                    : Icons.view_kanban_outlined,
+                size: 18,
+              ),
             )
           else
             PersonAvatar(uid: message.authorId, name: name),
@@ -583,12 +714,12 @@ class _MessageTile extends StatelessWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        boardEvent != null ? 'SebatPM' : name,
+                        appName ?? name,
                         style: theme.textTheme.titleSmall,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (boardEvent != null) ...[
+                    if (appName != null) ...[
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -633,11 +764,20 @@ class _MessageTile extends StatelessWidget {
         ],
       ),
     );
-    if (onLongPress == null) return tile;
-    return InkWell(
-      key: ValueKey('message-${message.id}'),
-      onLongPress: onLongPress,
-      child: tile,
+    final Widget body = onLongPress == null
+        ? tile
+        : InkWell(
+            key: ValueKey('message-${message.id}'),
+            onLongPress: onLongPress,
+            child: tile,
+          );
+    if (standup?.kind != StandupPostKind.kickoff) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _DateDivider(label: standup!.dateLabel),
+        body,
+      ],
     );
   }
 }

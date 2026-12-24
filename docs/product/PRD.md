@@ -15,7 +15,7 @@ SebatPM is a mobile app that combines **Slack-like chat** and **Trello-like proj
 | Channels | Users create custom channels; the default workspace is seeded with **`#general`** and can later add `#standup` as a bot-owned channel |
 | Chat ↔ PM | Strong: open task from chat; board/status updates can post to a channel; optional project↔channel link |
 | Auth (MVP) | Email/password, Google Sign-In, Apple Sign-In (iOS) |
-| Standup | Bot owns **`#standup`** channel; targeting = only members with ≥1 `in_progress` task (bot runs later phase) |
+| Standup | Bot owns **`#standup`** channel; at a configurable time it pings **everyone** in one message, then tags whoever has not posted after 15 minutes (T-015) |
 | Agent docs | Portable markdown in `docs/agents/` (tool-agnostic) |
 | Parallel delivery | Track **S** (shared), **C** (chat), **P** (PM), **I** (integration) |
 
@@ -75,9 +75,9 @@ Parked entities (v2 / later): Workspace invites, multi-workspace, Reminder. Stan
 
 ### 5.4.1 Standup channel (bot)
 
-- Standup prompts, replies, skips, and summaries are posted in `#standup`.
-- Participants = shared-team members with ≥1 `in_progress` task.
-- Bot schedule / StandupRun orchestration ships in a later phase; the channel is seeded earlier with team bootstrap.
+- At a configurable local time and weekdays, the bot posts one message in `#standup`, labelled with the date, that pings **every** member to post their update in one message.
+- After a follow-up delay (default 15 minutes), members who have not posted are tagged together in one message.
+- Any member can change the schedule from the `#standup` header. The channel is seeded with team bootstrap.
 
 ### 5.5 Integration (Chat ↔ PM)
 
@@ -103,10 +103,8 @@ Parked entities (v2 / later): Workspace invites, multi-workspace, Reminder. Stan
 - Private channels / DMs
 - Story points, sprints, Gantt, custom workflows, subtasks
 - Meeting reminders (parked until after dual-mode + standup run)
-- Standup *schedule UI / bot orchestration* until its phase (channel itself is in scope)
 - Full Notion-style rich text (use markdown + mentions + attachments)
 - Custom status names or per-project column sets
-- Always-ping-everyone standup mode
 
 ## 8. Acceptance criteria by epic
 

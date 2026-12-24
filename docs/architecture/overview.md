@@ -24,7 +24,8 @@ Flutter app (dual mode)
 Cloud Functions
   ├── onTeamBootstrap / seed — ensure #general + #standup exist
   ├── onMention / onAssignment → FCM
-  └── (later) standup runs in #standup + reminders
+  ├── standupTick (every minute) — standup kickoff + follow-up in #standup (T-015)
+  └── (later) reminders
 ```
 
 ## 3. Repository layout
@@ -82,17 +83,16 @@ channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per wo
     attachments[] ({id, name, mimeType, sizeBytes, storagePath, downloadUrl}, denormalized), mentionIds[],
     taskRef?: { projectId, taskId, title, status },
     boardEvent?: { projectId, taskId, fromStatus?, toStatus? },
-    standupRunId?, createdAt
+    standup?: { runId, kind: kickoff | followup, date, dateLabel } (bot only), createdAt
 
-standupConfig                     # workspace-scoped config
-  enabled, cadence: daily | weekly, timeLocal, timezone,
-  timeoutMinutes (default 15), channelId (defaults to #standup)
+standupConfig/{workspaceId}       # T-015; any member may edit
+  enabled, time ("HH:mm"), timeZone (IANA), days[] (ISO 1=Mon..7=Sun),
+  followUpMinutes (5-120, default 15), updatedBy, updatedAt
 
-standupRuns/{runId}
-  status: running | completed | cancelled
-  participantIds[], currentIndex, startedAt, completedAt
-  answers/{userId}
-    text, taskIds[], respondedAt | skippedAt
+standupRuns/{workspaceId}_{YYYY-MM-DD}   # written only by standupTick
+  workspaceId, channelId, date, dateLabel, status: collecting | done,
+  members[] ({uid, name}), kickoffMessageId, startedAt, followUpAt,
+  missingIds[]?, followedUpAt?
 
 projects/{projectId}
   workspaceId, name, description, archived, createdBy,
@@ -155,13 +155,14 @@ When multi-workspace returns, restore membership helpers (`isMember`, `isAdmin`)
 
 Parked until later phase: standup *scheduler* + reminder schedulers (channel `#standup` is seeded earlier).
 
-### Standup in `#standup` (later phase)
+### Standup in `#standup` (T-015)
 
-1. Load members with ≥1 task where `status == in_progress` in any non-archived project.
-2. If empty, post “No in-progress tasks today” in `#standup` and complete run.
-3. Else create `standupRuns/{runId}` with ordered `participantIds`.
-4. Post prompt in `#standup` for `participantIds[currentIndex]` listing their in-progress tasks.
-5. On reply or timeout → write `answers/{userId}` → increment index → next prompt or summary.
+`standupTick` (scheduled, every minute) reads each `standupConfig/{workspaceId}`:
+
+1. **Kickoff.** On a chosen weekday, from the configured local time (up to 60 min late after an outage), if `standupRuns/{workspaceId}_{YYYY-MM-DD}` does not exist: create it and post **one** message in `#standup` that starts with the date label ("Thursday, 24 December 2026") and pings **every** member (`mentionIds` = all users with a display name). Run doc and message are written in one batch with `create()`, so a day runs once.
+2. **Follow-up.** When `followUpAt` (start + `followUpMinutes`, default 15) has passed: members who have not posted in `#standup` since the kickoff are tagged in **one** message; the run becomes `done`. Nothing is posted if everyone answered.
+3. Bot messages have `authorId: standup-bot` and `standup: { runId, kind: kickoff | followup, date, dateLabel }`; `onMessageMention` sends them as "Standup time · <date>" / "Reminder: post your standup update".
+4. The client shows a date divider above each kickoff, a schedule button in the `#standup` header (time / Off), and a settings sheet (on/off, time, days, follow-up delay, time zone taken from the phone).
 
 ## 8. Client concerns
 

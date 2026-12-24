@@ -4,7 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 ///
 /// The product supports multiple workspaces in the model, but the MVP bootstrap
 /// path always creates one default workspace named "Sebat" and ensures the
-/// default channel `#general` exists for it.
+/// default channels `#general` and the standup bot's `#standup` (T-015) exist
+/// for it.
 class TeamBootstrap {
   const TeamBootstrap({this.teamId = defaultTeamId, this.firestore});
 
@@ -21,17 +22,21 @@ class TeamBootstrap {
   final String teamId;
   final FirebaseFirestore? firestore;
 
-  /// Idempotent: creates the workspace and `#general` only when missing, in
-  /// one transaction so concurrent first sign-ins cannot overwrite each other.
+  /// Idempotent: creates the workspace, `#general` and `#standup` only when
+  /// missing, in one transaction so concurrent first sign-ins cannot overwrite
+  /// each other.
   Future<TeamBootstrapResult> ensureReady() async {
     final db = firestore ?? FirebaseFirestore.instance;
     final workspaceRef = db.collection('workspaces').doc(teamId);
     final generalId = channelIdFor(teamId, generalChannelName);
     final generalRef = db.collection('channels').doc(generalId);
+    final standupId = channelIdFor(teamId, standupChannelName);
+    final standupRef = db.collection('channels').doc(standupId);
 
     final outcome = await db.runTransaction((tx) async {
       final workspace = await tx.get(workspaceRef);
       final general = await tx.get(generalRef);
+      final standup = await tx.get(standupRef);
       var seeded = false;
 
       if (!workspace.exists) {
@@ -54,6 +59,17 @@ class TeamBootstrap {
         seeded = true;
       }
 
+      if (!standup.exists) {
+        tx.set(standupRef, {
+          'workspaceId': teamId,
+          'name': standupChannelName,
+          'type': 'standup',
+          'createdBy': 'system',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        seeded = true;
+      }
+
       final name = workspace.data()?['name'] as String?;
       return (seeded: seeded, workspaceName: name ?? defaultWorkspaceName);
     });
@@ -62,7 +78,7 @@ class TeamBootstrap {
       teamId: teamId,
       workspaceName: outcome.workspaceName,
       generalChannelId: generalId,
-      standupChannelId: channelIdFor(teamId, standupChannelName),
+      standupChannelId: standupId,
       seeded: outcome.seeded,
     );
   }
@@ -82,6 +98,6 @@ class TeamBootstrapResult {
   final String generalChannelId;
   final String standupChannelId;
 
-  /// True when this call created the default workspace or general channel.
+  /// True when this call created the default workspace or a default channel.
   final bool seeded;
 }

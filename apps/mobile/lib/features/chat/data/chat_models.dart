@@ -1,7 +1,9 @@
 import 'package:sebatpm/data/content/rich_content.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
+import 'package:sebatpm/features/chat/data/standup.dart';
 
 export 'package:sebatpm/data/content/rich_content.dart';
+export 'package:sebatpm/features/chat/data/standup.dart';
 
 /// Channel types from the canonical domain terms.
 enum ChannelType {
@@ -48,6 +50,7 @@ class ChatMessage {
     this.mentionIds = const [],
     this.taskRef,
     this.boardEvent,
+    this.standup,
   });
 
   final String id;
@@ -71,11 +74,17 @@ class ChatMessage {
   /// Set when this is a board status post (T-020).
   final BoardEvent? boardEvent;
 
+  /// Set when the standup bot posted this (T-015).
+  final StandupPost? standup;
+
+  /// Posted by the app (board update or standup bot), not a person.
+  bool get isAppPost => boardEvent != null || standup != null;
+
   /// Whether [uid] may delete this message at [now] (T-024): own, not an app
   /// post, and sent less than [MessageDeletion.window] ago.
   bool canBeDeletedBy(String? uid, {DateTime? now}) {
     final sent = createdAt;
-    if (uid == null || uid != authorId || boardEvent != null || sent == null) {
+    if (uid == null || uid != authorId || isAppPost || sent == null) {
       return false;
     }
     return (now ?? DateTime.now()).difference(sent) < MessageDeletion.window;

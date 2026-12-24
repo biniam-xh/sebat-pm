@@ -7,8 +7,8 @@ import 'package:sebatpm/features/chat/data/chat_models.dart';
 
 /// Chat persistence boundary (Track C).
 abstract class ChatRepository {
-  /// Realtime channels of [workspaceId], sorted with `#general` first then by
-  /// name.
+  /// Realtime channels of [workspaceId]: `#general`, then `#standup`, then
+  /// the rest by name.
   Stream<List<Channel>> watchChannels(String workspaceId);
 
   /// Creates a custom channel. Throws [ChatException] when the name is invalid
@@ -45,6 +45,16 @@ abstract class ChatRepository {
 
   /// Realtime members (signed-in users) for mention suggestions (T-023).
   Stream<List<ChatMember>> watchMembers();
+
+  /// The workspace's standup schedule (T-015); null until someone sets it.
+  Stream<StandupConfig?> watchStandupConfig(String workspaceId);
+
+  /// Saves the standup schedule. Throws [ChatException] when refused.
+  Future<void> saveStandupConfig({
+    required String workspaceId,
+    required StandupConfig config,
+    required ChatAuthor author,
+  });
 }
 
 class FirestoreChatRepository implements ChatRepository {
@@ -71,9 +81,8 @@ class FirestoreChatRepository implements ChatRepository {
         .map((snap) {
           final channels = snap.docs.map(_channelFromDoc).toList()
             ..sort((a, b) {
-              if (a.type != b.type && a.type == ChannelType.general) return -1;
-              if (a.type != b.type && b.type == ChannelType.general) return 1;
-              return a.name.compareTo(b.name);
+              final byType = _typeOrder(a.type).compareTo(_typeOrder(b.type));
+              return byType != 0 ? byType : a.name.compareTo(b.name);
             });
           return channels;
         });
@@ -257,6 +266,33 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
+  Stream<StandupConfig?> watchStandupConfig(String workspaceId) => _db
+      .collection('standupConfig')
+      .doc(workspaceId)
+      .snapshots()
+      .map((doc) => StandupConfig.fromMap(doc.data()));
+
+  @override
+  Future<void> saveStandupConfig({
+    required String workspaceId,
+    required StandupConfig config,
+    required ChatAuthor author,
+  }) async {
+    if (config.enabled && config.days.isEmpty) {
+      throw const ChatException('Pick at least one day.');
+    }
+    try {
+      await _db.collection('standupConfig').doc(workspaceId).set({
+        ...config.toMap(),
+        'updatedBy': author.uid,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      throw ChatException("Couldn't save the standup settings (${e.code}).");
+    }
+  }
+
+  @override
   Stream<List<ChatMember>> watchMembers() {
     return _db.collection('users').snapshots().map((snap) {
       final members = <ChatMember>[];
@@ -270,6 +306,12 @@ class FirestoreChatRepository implements ChatRepository {
       return members;
     });
   }
+
+  static int _typeOrder(ChannelType type) => switch (type) {
+    ChannelType.general => 0,
+    ChannelType.standup => 1,
+    ChannelType.custom => 2,
+  };
 
   Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? const <String, dynamic>{};
@@ -305,6 +347,9 @@ class FirestoreChatRepository implements ChatRepository {
       ],
       taskRef: TaskRef.fromMap(data['taskRef']),
       boardEvent: BoardEvent.fromMap(data['boardEvent']),
+      standup: data['authorId'] == standupBotUid
+          ? StandupPost.fromMap(data['standup'])
+          : null,
     );
   }
 }

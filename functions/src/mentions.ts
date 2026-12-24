@@ -14,6 +14,7 @@ export const PREVIEW_LENGTH = 120;
 export function recipientsFor(
   mentionIds: unknown,
   authorId: string,
+  max = MAX_MENTIONS,
 ): string[] {
   if (!Array.isArray(mentionIds)) return [];
   const unique = new Set<string>();
@@ -21,7 +22,7 @@ export function recipientsFor(
     if (typeof id === "string" && id.length > 0 && id !== authorId) {
       unique.add(id);
     }
-    if (unique.size >= MAX_MENTIONS) break;
+    if (unique.size >= max) break;
   }
   return [...unique];
 }

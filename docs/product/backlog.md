@@ -478,25 +478,25 @@ Rich task collab: markdown, attachments ≤10 MB, `@mentions` with FCM deep link
 ## Later / v2 parking
 
 ### T-015 — Standup bot in `#standup`
-- **Phase:** later
-- **Track:** S
-- **Status:** todo
-- **Depends on:** T-005, T-011, T-018
+- **Phase:** 4
+- **Track:** S (+ Cloud Functions)
+- **Status:** in_review
+- **Depends on:** T-005, T-018, T-023
 - **PRD:** §5.4.1
 - **Architecture:** §7 Standup in `#standup`
 
 **Description**  
-Scheduled StandupRun for members with `in_progress` tasks. Bot posts sequential prompts, timeout skips, and summary **in the `#standup` channel** (already seeded by T-005).
+Daily standup at a configurable time. The bot posts **one** message in `#standup` that starts with the date and pings everyone to post their update in one message. After a follow-up delay (default 15 minutes) it tags, in **one** message, everyone who has not posted yet. (Product decision 2026-12-24: ping everyone at once, replacing the earlier one-person-at-a-time, in-progress-only design.)
 
 **Acceptance criteria**
-- Given schedule fire and members with `in_progress` tasks, when the run starts, then prompts appear in `#standup` in order.
-- Given a participant reply or timeout, when recorded, then the bot advances to the next participant.
-- Given zero participants, when the run starts, then an informative message is posted in `#standup` and the run completes.
-- Given run end, when configured, then a summary is posted in `#standup`.
+- Given `#standup`, when a member opens the schedule from its header, then they can turn the bot on/off and set the start time, weekdays and follow-up delay; the time zone comes from the phone.
+- Given the bot is on, at the start time on a chosen day, then one message appears in `#standup` with the date label shown above it, mentioning every member (each gets a push).
+- Given the follow-up delay has passed, when some members have not posted in `#standup` since the kickoff, then one message tags only them (each gets a push); if everyone posted, nothing is sent.
+- Given overlapping or late ticks, then a day's standup starts at most once and is followed up at most once; a run more than 60 minutes late is skipped.
+- Bot posts cannot be deleted or faked by members.
 
 **Out of scope**
-- Always-ping-everyone mode; multi-workspace schedules
-
+- Summaries, per-person prompts, skipping holidays, more than one schedule per workspace
 
 ### T-016 — Meeting reminders
 - **Phase:** later
@@ -515,5 +515,4 @@ Parked group reminders + FCM.
 - Custom status workflows
 - Subtasks, story points, sprints, Gantt
 - Full offline-first sync
-- Always-ping-everyone standup mode
 - Notion-style block editor
