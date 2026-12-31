@@ -24,6 +24,8 @@ import 'package:sebatpm/features/notifications/local_notifier.dart';
 import 'package:sebatpm/features/projects/data/project_models.dart';
 import 'package:sebatpm/features/projects/data/projects_repository.dart';
 import 'package:sebatpm/features/projects/projects_scope.dart';
+import 'package:sebatpm/features/settings/notification_prefs.dart';
+import 'package:sebatpm/features/settings/settings_screen.dart';
 
 /// App bootstrap: theme + auth gate + routing stubs.
 class SebatPmApp extends StatefulWidget {
@@ -58,6 +60,9 @@ class _SebatPmAppState extends State<SebatPmApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _openChannelRequests = ValueNotifier<String?>(null);
 
+  /// The chat channel on screen, whose pushes are not shown (T-028).
+  final _visibleChannel = ValueNotifier<String?>(null);
+
   late final AuthRepository _auth;
   late final FirebaseFirestore? _db;
   late final ChatRepository? _chat;
@@ -65,6 +70,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
   late final FirestoreChannelDirectory? _channelDirectory;
   late final FirestoreBoardChannelPoster? _boardPoster;
   late final PushRegistrar? _push;
+  late final NotificationPrefsRepository? _notificationPrefs;
 
   @override
   void initState() {
@@ -90,6 +96,9 @@ class _SebatPmAppState extends State<SebatPmApp> {
         ? null
         : FirestoreChannelDirectory(db, chat);
     _boardPoster = db == null ? null : FirestoreBoardChannelPoster(db);
+    _notificationPrefs = db == null
+        ? null
+        : FirestoreNotificationPrefsRepository(db);
     _push =
         widget.pushRegistrar ??
         (firebaseReady && db != null
@@ -100,6 +109,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
                 onOpenTask: _openTaskById,
                 onForeground: _showForegroundPush,
                 localNotifier: DeviceLocalNotifier(),
+                isChannelOnScreen: (id) => _visibleChannel.value == id,
               )
             : null);
   }
@@ -107,6 +117,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
   @override
   void dispose() {
     _openChannelRequests.dispose();
+    _visibleChannel.dispose();
     super.dispose();
   }
 
@@ -189,6 +200,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
         repository: chat,
         workspaceId: TeamBootstrap.defaultTeamId,
         openChannelRequests: _openChannelRequests,
+        visibleChannel: _visibleChannel,
         onOpenTask: _projects == null ? null : _openTask,
         onOpenProject: _projects == null ? null : _openProject,
         child: app,
@@ -209,6 +221,10 @@ class _SebatPmAppState extends State<SebatPmApp> {
     final push = _push;
     if (push != null) {
       app = NotificationsScope(registrar: push, child: app);
+    }
+    final prefs = _notificationPrefs;
+    if (prefs != null) {
+      app = SettingsScope(notificationPrefs: prefs, child: app);
     }
 
     return AuthScope(repository: _auth, child: app);

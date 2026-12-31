@@ -48,6 +48,9 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   bool _showArchived = false;
   ValueNotifier<String?>? _openRequests;
 
+  /// The app's "channel on screen" (T-028); cleared when Chat goes away.
+  ValueNotifier<String?>? _visibleChannel;
+
   /// Unread counts (T-026); null when signed out.
   UnreadTracker? _unread;
   StreamSubscription<List<Channel>>? _unreadChannelsSub;
@@ -79,6 +82,13 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
 
   /// Keeps the tracker told which channel is on screen.
   void _syncOpenChannel(String? channelId) {
+    _visibleChannel = ChatScope.maybeOf(context)?.visibleChannel;
+    if (_visibleChannel?.value != channelId) {
+      final visible = _visibleChannel;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) visible?.value = channelId;
+      });
+    }
     final tracker = _unread;
     if (tracker == null || tracker.openChannelId == channelId) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -149,6 +159,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   void dispose() {
     _openRequests?.removeListener(_onOpenRequest);
+    _visibleChannel?.value = null;
     _stopUnread();
     super.dispose();
   }

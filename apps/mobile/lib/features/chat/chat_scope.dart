@@ -13,6 +13,7 @@ class ChatScope extends InheritedWidget {
     required this.repository,
     required this.workspaceId,
     this.openChannelRequests,
+    this.visibleChannel,
     this.onOpenTask,
     this.onOpenProject,
     required super.child,
@@ -23,6 +24,10 @@ class ChatScope extends InheritedWidget {
 
   /// Set to a channel id to open it (e.g. from a notification tap, T-023).
   final ValueNotifier<String?>? openChannelRequests;
+
+  /// Chat keeps this set to the channel on screen (null when none), so the
+  /// app can skip notifications for it (T-028).
+  final ValueNotifier<String?>? visibleChannel;
 
   /// Opens a task from a chat chip (T-019). The app wires this to Projects,
   /// so Chat never imports PM widgets; null hides the "Open task" action.
@@ -39,6 +44,7 @@ class ChatScope extends InheritedWidget {
       repository != oldWidget.repository ||
       workspaceId != oldWidget.workspaceId ||
       openChannelRequests != oldWidget.openChannelRequests ||
+      visibleChannel != oldWidget.visibleChannel ||
       onOpenTask != oldWidget.onOpenTask ||
       onOpenProject != oldWidget.onOpenProject;
 }

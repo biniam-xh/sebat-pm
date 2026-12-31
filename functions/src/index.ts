@@ -16,6 +16,13 @@ import {
 } from "./mentions";
 import { cleanupFor } from "./deletion";
 import {
+  MessageKind,
+  chunks,
+  messageAudience,
+  messageTitleFor,
+  notifyLevelOf,
+} from "./audience";
+import {
   BOT_NAME,
   BOT_UID,
   Member,
@@ -36,7 +43,8 @@ initializeApp();
 
 /**
  * Sends one notification to every device of [recipients] and prunes tokens
- * FCM reports as dead. [data] routes the tap on the device.
+ * FCM reports as dead. [data] routes the tap on the device. [tokens] maps
+ * uids to their `fcmTokens` when the caller already loaded the user docs.
  */
 async function sendMentionPush(opts: {
   recipients: string[];
@@ -45,51 +53,68 @@ async function sendMentionPush(opts: {
   data: Record<string, string>;
   tag: string;
   log: Record<string, unknown>;
+  tokens?: Map<string, unknown>;
 }): Promise<void> {
+  if (opts.recipients.length === 0) return;
   const db = getFirestore();
-  const userSnaps = await Promise.all(
-    opts.recipients.map((uid) => db.doc(`users/${uid}`).get()),
-  );
-  const targets = tokensByUser(
-    userSnaps
+  let users: Array<{ uid: string; fcmTokens: unknown }>;
+  if (opts.tokens) {
+    const known = opts.tokens;
+    users = opts.recipients
+      .filter((uid) => known.has(uid))
+      .map((uid) => ({ uid, fcmTokens: known.get(uid) }));
+  } else {
+    const userSnaps = await Promise.all(
+      opts.recipients.map((uid) => db.doc(`users/${uid}`).get()),
+    );
+    users = userSnaps
       .filter((s) => s.exists)
-      .map((s) => ({ uid: s.id, fcmTokens: s.get("fcmTokens") })),
-  );
+      .map((s) => ({ uid: s.id, fcmTokens: s.get("fcmTokens") }));
+  }
+  const targets = tokensByUser(users);
   if (targets.length === 0) {
-    logger.info("No tokens for mentioned users", { ...opts.log, recipients: opts.recipients });
+    logger.info("No tokens for recipients", { ...opts.log, recipients: opts.recipients });
     return;
   }
 
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: targets.map((t) => t.token),
-    notification: { title: opts.title, body: opts.body },
-    data: opts.data,
-    android: {
-      priority: "high",
-      // One notification per item even if a user has several tokens. The
-      // app creates the high-importance "messages" channel (banner + sound);
-      // older installs fall back to the default channel.
-      notification: { tag: opts.tag, channelId: "messages" },
-    },
-  });
+  let success = 0;
+  let failure = 0;
+  let pruned = 0;
+  for (const batch of chunks(targets)) {
+    const response = await getMessaging().sendEachForMulticast({
+      tokens: batch.map((t) => t.token),
+      notification: { title: opts.title, body: opts.body },
+      data: opts.data,
+      android: {
+        priority: "high",
+        // One notification per item even if a user has several tokens. The
+        // app creates the high-importance "messages" channel (banner +
+        // sound); older installs fall back to the default channel.
+        notification: { tag: opts.tag, channelId: "messages" },
+      },
+    });
+    success += response.successCount;
+    failure += response.failureCount;
 
-  const dead = response.responses
-    .map((r, i) => ({ r, target: targets[i] }))
-    .filter(({ r }) => !r.success && isDeadTokenError(r.error?.code));
-  await Promise.all(
-    dead.map(({ target }) =>
-      db.doc(`users/${target.uid}`).update({
-        fcmTokens: FieldValue.arrayRemove(target.token),
-      }),
-    ),
-  );
+    const dead = response.responses
+      .map((r, i) => ({ r, target: batch[i] }))
+      .filter(({ r }) => !r.success && isDeadTokenError(r.error?.code));
+    pruned += dead.length;
+    await Promise.all(
+      dead.map(({ target }) =>
+        db.doc(`users/${target.uid}`).update({
+          fcmTokens: FieldValue.arrayRemove(target.token),
+        }),
+      ),
+    );
+  }
 
-  logger.info("Mention push sent", {
+  logger.info("Push sent", {
     ...opts.log,
     recipients: opts.recipients.length,
-    success: response.successCount,
-    failure: response.failureCount,
-    pruned: dead.length,
+    success,
+    failure,
+    pruned,
   });
 }
 
@@ -98,8 +123,15 @@ function attachmentCount(doc: Record<string, unknown>): number {
 }
 
 /**
- * T-023 `onMention` for chat: notify each member mentioned in a new channel
- * message (never the author). Tapping opens the channel (`channelId`).
+ * Notifications for a new channel message (never to the author). Tapping
+ * opens the channel (`channelId`).
+ *
+ * - T-023: tagged members get "X mentioned you".
+ * - T-028: everyone else gets "X in #channel" per their `notifyLevel`
+ *   ("all" by default; "mentions" keeps only tags and board updates).
+ *   Standup posts reach only the people they tag.
+ *
+ * The export keeps its T-023 name so deploys update it in place.
  */
 export const onMessageMention = onDocumentCreated(
   { document: "channels/{channelId}/messages/{messageId}", region: "us-central1" },
@@ -108,31 +140,73 @@ export const onMessageMention = onDocumentCreated(
     if (!message) return;
 
     const { channelId, messageId } = event.params;
-    const standup = message.authorId === BOT_UID ? message.standup : undefined;
+    const authorId = String(message.authorId ?? "");
+    const standup = authorId === BOT_UID ? message.standup : undefined;
+    const kind: MessageKind = standup
+      ? "standup"
+      : message.boardEvent
+        ? "board"
+        : "member";
     // The standup kickoff pings everyone, so it may go past the usual cap.
-    const recipients = recipientsFor(
+    const mentioned = recipientsFor(
       message.mentionIds,
-      String(message.authorId ?? ""),
+      authorId,
       standup ? 500 : undefined,
     );
-    if (recipients.length === 0) return;
 
-    let title: string;
-    let body: string;
-    if (standup) {
-      ({ title, body } = standupPush(standup.kind, standup.dateLabel));
-    } else {
-      const channelSnap = await getFirestore().doc(`channels/${channelId}`).get();
-      title = titleFor(message.authorName, channelSnap.get("name"));
-      body = previewText(message.bodyMd, attachmentCount(message));
+    const db = getFirestore();
+    // Everyone's level and tokens, unless only the tagged can be notified.
+    let tokens: Map<string, unknown> | undefined;
+    let others: string[] = [];
+    if (kind !== "standup") {
+      const usersSnap = await db.collection("users").get();
+      tokens = new Map(usersSnap.docs.map((d) => [d.id, d.get("fcmTokens")]));
+      others = messageAudience({
+        authorId,
+        kind,
+        mentioned,
+        users: usersSnap.docs.map((d) => ({
+          uid: d.id,
+          level: notifyLevelOf(d.get("notifyLevel")),
+        })),
+      });
     }
+    if (mentioned.length === 0 && others.length === 0) return;
+
+    const data = { type: "message", channelId, messageId };
+    const log = { channelId, messageId, kind };
+    if (standup) {
+      const { title, body } = standupPush(standup.kind, standup.dateLabel);
+      await sendMentionPush({
+        recipients: mentioned,
+        title,
+        body,
+        data: { ...data, type: "mention" },
+        tag: messageId,
+        log,
+      });
+      return;
+    }
+
+    const channelName = (await db.doc(`channels/${channelId}`).get()).get("name");
+    const body = previewText(message.bodyMd, attachmentCount(message));
     await sendMentionPush({
-      recipients,
-      title,
+      recipients: mentioned,
+      title: titleFor(message.authorName, channelName),
       body,
-      data: { type: "mention", channelId, messageId },
+      data: { ...data, type: "mention" },
       tag: messageId,
-      log: { channelId, messageId },
+      log: { ...log, audience: "mentioned" },
+      tokens,
+    });
+    await sendMentionPush({
+      recipients: others,
+      title: messageTitleFor(message.authorName, channelName),
+      body,
+      data,
+      tag: messageId,
+      log: { ...log, audience: "others" },
+      tokens,
     });
   },
 );

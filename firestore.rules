@@ -11,7 +11,11 @@ service cloud.firestore {
     // Users may only write their own profile; any signed-in user can read profiles.
     match /users/{userId} {
       allow read: if signedIn();
-      allow write: if signedIn() && request.auth.uid == userId;
+      // notifyLevel (T-028): "all" (default) or "mentions" (tags and bots).
+      allow write: if signedIn() && request.auth.uid == userId
+        && (request.resource == null
+          || !('notifyLevel' in request.resource.data)
+          || request.resource.data.notifyLevel in ['all', 'mentions']);
 
       // Per-channel read markers for unread counts (T-026), private.
       match /channelReads/{channelId} {

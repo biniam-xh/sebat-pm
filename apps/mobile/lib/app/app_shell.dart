@@ -7,6 +7,7 @@ import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/notifications/notifications_scope.dart';
 import 'package:sebatpm/features/projects/projects_home_screen.dart';
+import 'package:sebatpm/features/settings/settings_screen.dart';
 
 /// Dual-mode shell: Chat (default) | Projects.
 ///
@@ -78,12 +79,38 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  /// Opens the member's settings (T-028).
+  void _openSettings() {
+    final prefs = SettingsScope.maybeOf(context)?.notificationPrefs;
+    final user = AuthScope.maybeOf(context)?.currentUser;
+    if (prefs == null || user == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          uid: user.uid,
+          repository: prefs,
+          displayName: user.displayName,
+          email: user.email,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final canOpenSettings =
+        SettingsScope.maybeOf(context) != null &&
+        AuthScope.maybeOf(context)?.currentUser != null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('SebatPM'),
         actions: [
+          if (canOpenSettings)
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: _openSettings,
+              icon: const Icon(Icons.settings_outlined),
+            ),
           if (AuthScope.maybeOf(context) != null)
             IconButton(
               tooltip: 'Sign out',

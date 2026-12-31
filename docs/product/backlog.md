@@ -304,6 +304,25 @@ Any member can archive a custom channel from its header menu. Archived channels 
 
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
+### T-028 — Notification settings
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-023
+- **Architecture:** §4 `users.notifyLevel`; §5 `onMessageMention`
+
+**Description**  
+A Settings page (gear in the app bar) where each member chooses which chat messages notify them: **All messages** (default) or **Tags and bots only**.
+
+**Acceptance criteria**
+- Given I never changed the setting, then every new message by someone else in any channel notifies me ("<Name> in #channel").
+- Given I choose "Tags and bots only", then I am notified only when tagged, for standup posts that tag me, and for board updates.
+- Tagged members always get "<Name> mentioned you"; nobody is notified of their own message; standup posts reach only the people they tag.
+- While I am looking at a channel, its notifications are not shown.
+
+**Out of scope**
+- Per-channel mute, quiet hours, email notifications, task-comment notification levels
+
 ### T-007 — Create and archive projects
 - **Phase:** 1b
 - **Track:** P

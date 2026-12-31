@@ -45,6 +45,7 @@ class FirebasePushRegistrar implements PushRegistrar {
     required this.onForeground,
     this.onOpenTask,
     this.localNotifier,
+    this.isChannelOnScreen,
   });
 
   final FirebaseMessaging _messaging;
@@ -62,6 +63,10 @@ class FirebasePushRegistrar implements PushRegistrar {
 
   /// Shows foreground pushes as system notifications.
   final LocalNotifier? localNotifier;
+
+  /// True when the user is already looking at the channel a push is about;
+  /// such pushes are not shown (T-028).
+  final bool Function(String channelId)? isChannelOnScreen;
   var _localReady = false;
 
   String? _uid;
@@ -146,6 +151,11 @@ class FirebasePushRegistrar implements PushRegistrar {
     final title = message.notification?.title;
     if (title == null) return;
     final data = message.data;
+    final pushChannel = _str(data['channelId']);
+    if (pushChannel != null &&
+        (isChannelOnScreen?.call(pushChannel) ?? false)) {
+      return;
+    }
     final local = localNotifier;
     if (local != null && _localReady) {
       try {
