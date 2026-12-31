@@ -302,8 +302,6 @@ Any member can archive a custom channel from its header menu. Archived channels 
 
 ---
 
-## Phase 1b — PM core (Track P) — parallel with 1a
-
 ### T-028 — Notification settings
 - **Phase:** 1a
 - **Track:** C
@@ -322,6 +320,10 @@ A Settings page (gear in the app bar) where each member chooses which chat messa
 
 **Out of scope**
 - Per-channel mute, quiet hours, email notifications, task-comment notification levels
+
+---
+
+## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects
 - **Phase:** 1b
