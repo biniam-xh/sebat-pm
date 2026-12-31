@@ -9,7 +9,13 @@ export 'package:sebatpm/features/chat/data/standup.dart';
 enum ChannelType {
   general,
   custom,
-  standup;
+  standup,
+
+  /// A private conversation between two members (T-029).
+  dm;
+
+  /// Types every member sees in the channel list.
+  static const public = [general, standup, custom];
 
   static ChannelType parse(String? value) => ChannelType.values.firstWhere(
     (t) => t.name == value,
@@ -27,6 +33,8 @@ class Channel {
     this.projectId,
     this.projectName,
     this.archived = false,
+    this.members = const [],
+    this.memberNames = const {},
   });
 
   final String id;
@@ -40,6 +48,33 @@ class Channel {
 
   /// Only custom channels can be archived; `#general` and `#standup` stay.
   bool get canArchive => type == ChannelType.custom;
+
+  /// The two members of a direct message (T-029); empty for channels.
+  final List<String> members;
+
+  /// Members' names when the direct message was started.
+  final Map<String, String> memberNames;
+
+  bool get isDirect => type == ChannelType.dm;
+
+  /// The other member of a direct message, seen by [myUid].
+  String? partnerOf(String? myUid) {
+    if (!isDirect) return null;
+    for (final m in members) {
+      if (m != myUid) return m;
+    }
+    return members.isEmpty ? null : members.first;
+  }
+
+  /// "#name" for a channel; the other member's name for a direct message.
+  String titleFor(String? myUid) {
+    if (!isDirect) return '#$name';
+    final partner = partnerOf(myUid);
+    final partnerName = partner == null ? null : memberNames[partner]?.trim();
+    return partnerName == null || partnerName.isEmpty
+        ? 'Direct message'
+        : partnerName;
+  }
 
   /// Linked project (T-021); [projectName] is denormalized for the header.
   final String? projectId;
@@ -163,6 +198,19 @@ class ChatException implements UserMessageException {
 }
 
 /// Channel names: lowercase, hyphenated, `a-z 0-9 - _`, 1–40 chars.
+/// Direct message ids (T-029): `dm_{uidA}_{uidB}` with the uids sorted, so
+/// a pair always shares one conversation. Channel ids start with the
+/// workspace id, so the two never collide.
+abstract final class DirectMessages {
+  static List<String> membersOf(String a, String b) =>
+      a.compareTo(b) <= 0 ? [a, b] : [b, a];
+
+  static String idFor(String a, String b) {
+    final m = membersOf(a, b);
+    return 'dm_${m[0]}_${m[1]}';
+  }
+}
+
 abstract final class ChannelNames {
   static const maxLength = 40;
 

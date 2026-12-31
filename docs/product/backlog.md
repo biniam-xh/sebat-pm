@@ -323,6 +323,27 @@ A Settings page (gear in the app bar) where each member chooses which chat messa
 
 ---
 
+### T-029 — Direct messages
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-018, T-026, T-028
+- **Architecture:** §4 channels `type: dm`, `members`, `memberNames`; §5 `onMessageMention`; §6 rules
+
+**Description**  
+One-to-one private conversations. "Direct messages" in the channel list, "+" to pick a member; the conversation works like a channel (markdown, attachments, unread counts, delete within an hour).
+
+**Acceptance criteria**
+- Given I tap "+" next to Direct messages and pick a member, then our conversation opens, titled with their name; picking them again (from either side) opens the same conversation.
+- Only the two members can see the conversation or its messages; the server refuses anyone else's reads, lists and posts.
+- Given a new direct message, then the other member is notified ("<Name> · Direct message") whatever their notification setting, and nobody else is.
+- Unread counts work for direct messages; they cannot be archived and are never offered as a project's channel.
+
+**Out of scope**
+- Group DMs, private channels, starting a DM from a message author, blocking, read receipts
+
+---
+
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects
@@ -591,7 +612,7 @@ Parked group reminders + FCM.
 ### v2 list
 
 - Multi-workspace create UI + invites + roles
-- Private channels / DMs
+- Private group channels (one-to-one DMs: T-029)
 - Custom status workflows
 - Subtasks, story points, sprints, Gantt
 - Full offline-first sync

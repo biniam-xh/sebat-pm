@@ -24,27 +24,62 @@ service cloud.firestore {
     }
 
     // Channels (T-005 seed, T-014 create). Ids are `{workspaceId}_{name}`.
+    // Direct messages (T-029) are channels of type `dm` with id
+    // `dm_{uidA}_{uidB}` (uids sorted); only their two members see them.
+    // Plain field access on purpose: when a query is checked, a field the
+    // query does not constrain fails here, while .get() with a default would
+    // pass and let someone list others' direct messages.
+    function isDirect(d) {
+      return d.type == 'dm';
+    }
+    function canSeeChannel(d) {
+      return !isDirect(d) || request.auth.uid in d.members;
+    }
+    function channelData(channelId) {
+      return get(/databases/$(database)/documents/channels/$(channelId)).data;
+    }
+
     match /channels/{channelId} {
-      allow read: if signedIn();
+      // Lists must say which kind they want: public types, or the member's
+      // own direct messages (`members` array-contains).
+      allow get: if signedIn() && (resource == null || canSeeChannel(resource.data));
+      allow list: if signedIn() && canSeeChannel(resource.data);
       allow create: if signedIn()
         && request.resource.data.workspaceId is string
-        && channelId == request.resource.data.workspaceId + '_' + request.resource.data.name
-        && request.resource.data.name.matches('^[a-z0-9_-]{1,40}$')
         && (
-          (request.resource.data.type == 'custom'
-            && request.resource.data.createdBy == request.auth.uid)
-          || (request.resource.data.type == 'general'
-            && request.resource.data.createdBy == 'system')
-          // T-015: the bot-owned #standup, seeded at bootstrap.
-          || (request.resource.data.type == 'standup'
-            && request.resource.data.name == 'standup'
-            && request.resource.data.createdBy == 'system')
+          (channelId == request.resource.data.workspaceId + '_' + request.resource.data.name
+            && request.resource.data.name.matches('^[a-z0-9_-]{1,40}$')
+            && (
+              (request.resource.data.type == 'custom'
+                && request.resource.data.createdBy == request.auth.uid)
+              || (request.resource.data.type == 'general'
+                && request.resource.data.createdBy == 'system')
+              // T-015: the bot-owned #standup, seeded at bootstrap.
+              || (request.resource.data.type == 'standup'
+                && request.resource.data.name == 'standup'
+                && request.resource.data.createdBy == 'system')
+            ))
+          // T-029: a direct message between the creator and one other member.
+          || (request.resource.data.type == 'dm'
+            && request.resource.data.name == 'dm'
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.members is list
+            && request.resource.data.members.size() == 2
+            && request.resource.data.members[0] < request.resource.data.members[1]
+            && request.auth.uid in request.resource.data.members
+            && channelId == 'dm_' + request.resource.data.members[0]
+                 + '_' + request.resource.data.members[1]
+            && request.resource.data.get('memberNames', {}) is map)
         );
       // Name/type/workspace are immutable; other fields (e.g. projectId link) may change.
-      // Only custom channels can be archived (T-027).
+      // Only custom channels can be archived (T-027). Direct messages change
+      // only by their members, and never their membership.
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).unchangedKeys()
              .hasAll(['workspaceId', 'name', 'type', 'createdBy'])
+        && (!isDirect(resource.data)
+            || (request.auth.uid in resource.data.members
+              && request.resource.data.members == resource.data.members))
         && (!('archived' in request.resource.data)
             || request.resource.data.archived == false
             || (request.resource.data.archived == true && resource.data.type == 'custom'));
@@ -52,7 +87,7 @@ service cloud.firestore {
 
       // Messages (T-018): append-only, authored as yourself.
       match /messages/{messageId} {
-        allow read: if signedIn();
+        allow read: if signedIn() && canSeeChannel(channelData(channelId));
         // Text, attachments (T-022, at most 5), or both.
         allow create: if signedIn()
           && request.resource.data.authorId == request.auth.uid
@@ -65,8 +100,9 @@ service cloud.firestore {
           && (request.resource.data.bodyMd.size() > 0
               || request.resource.data.attachmentIds.size() > 0)
           && request.resource.data.createdAt == request.time
+          && canSeeChannel(channelData(channelId))
           // Archived channels are read-only (T-027).
-          && get(/databases/$(database)/documents/channels/$(channelId)).data.get('archived', false) != true;
+          && channelData(channelId).get('archived', false) != true;
         allow update: if false;
         // T-024: authors may delete their own message within 1 hour
         // (MessageDeletion.window). App posts (board events) stay.
@@ -79,7 +115,9 @@ service cloud.firestore {
 
     // Attachment metadata (T-022): written once by the uploader.
     match /attachments/{attachmentId} {
-      allow read: if signedIn();
+      // Never read by clients (messages carry a copy); closed so direct
+      // message attachments (T-029) cannot be listed by others.
+      allow read: if false;
       allow create: if signedIn()
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.sizeBytes is int

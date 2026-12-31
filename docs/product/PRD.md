@@ -100,7 +100,7 @@ Parked entities (v2 / later): Workspace invites, multi-workspace, Reminder. Stan
 ## 7. Out of scope (v2+)
 
 - Multi-workspace create UI, invites, owner/admin role UX
-- Private channels / DMs
+- Private group channels (one-to-one direct messages shipped in T-029)
 - Story points, sprints, Gantt, custom workflows, subtasks
 - Meeting reminders (parked until after dual-mode + standup run)
 - Full Notion-style rich text (use markdown + mentions + attachments)

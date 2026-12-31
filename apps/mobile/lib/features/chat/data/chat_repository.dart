@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'package:sebatpm/data/integration/task_ref.dart';
@@ -8,8 +10,17 @@ import 'package:sebatpm/features/chat/data/chat_models.dart';
 /// Chat persistence boundary (Track C).
 abstract class ChatRepository {
   /// Realtime channels of [workspaceId]: `#general`, then `#standup`, then
-  /// the rest by name.
-  Stream<List<Channel>> watchChannels(String workspaceId);
+  /// the rest by name. With [memberUid], that member's direct messages
+  /// (T-029) follow, by the other member's name.
+  Stream<List<Channel>> watchChannels(String workspaceId, {String? memberUid});
+
+  /// Opens the direct message between [me] and [other], starting it if
+  /// needed (T-029). Throws [ChatException] when refused.
+  Future<Channel> openDirectMessage({
+    required String workspaceId,
+    required ChatAuthor me,
+    required ChatMember other,
+  });
 
   /// Creates a custom channel. Throws [ChatException] when the name is invalid
   /// or already taken in the workspace.
@@ -95,10 +106,16 @@ class FirestoreChatRepository implements ChatRepository {
       _db.collection('channels');
 
   @override
-  Stream<List<Channel>> watchChannels(String workspaceId) {
-    // Single equality filter, sorted client-side: no composite index needed.
-    return _channels
+  Stream<List<Channel>> watchChannels(String workspaceId, {String? memberUid}) {
+    // Equality filters only, sorted client-side: no composite index needed.
+    // The type filter lets the rules prove the query holds no one else's
+    // direct messages (T-029).
+    final public = _channels
         .where('workspaceId', isEqualTo: workspaceId)
+        .where(
+          'type',
+          whereIn: [for (final t in ChannelType.public) t.name],
+        )
         .snapshots()
         .map((snap) {
           final channels = snap.docs.map(_channelFromDoc).toList()
@@ -108,6 +125,110 @@ class FirestoreChatRepository implements ChatRepository {
             });
           return channels;
         });
+    if (memberUid == null) return public;
+
+    final direct = _channels
+        .where('members', arrayContains: memberUid)
+        .snapshots()
+        .map((snap) {
+          final dms = [
+            for (final doc in snap.docs)
+              if (doc.data()['type'] == ChannelType.dm.name &&
+                  doc.data()['workspaceId'] == workspaceId)
+                _channelFromDoc(doc),
+          ];
+          dms.sort(
+            (a, b) => a
+                .titleFor(memberUid)
+                .toLowerCase()
+                .compareTo(b.titleFor(memberUid).toLowerCase()),
+          );
+          return dms;
+        });
+    return _combine(public, direct);
+  }
+
+  /// Emits public channels followed by direct messages once both arrived;
+  /// a failing direct-message query leaves the channels working.
+  static Stream<List<Channel>> _combine(
+    Stream<List<Channel>> public,
+    Stream<List<Channel>> direct,
+  ) {
+    late StreamController<List<Channel>> controller;
+    StreamSubscription<List<Channel>>? publicSub;
+    StreamSubscription<List<Channel>>? directSub;
+    List<Channel>? channels;
+    var dms = const <Channel>[];
+    var dmsReady = false;
+    void emit() {
+      final c = channels;
+      if (c != null && dmsReady) controller.add([...c, ...dms]);
+    }
+
+    controller = StreamController<List<Channel>>(
+      onListen: () {
+        publicSub = public.listen((c) {
+          channels = c;
+          emit();
+        }, onError: controller.addError);
+        directSub = direct.listen(
+          (d) {
+            dms = d;
+            dmsReady = true;
+            emit();
+          },
+          onError: (Object _) {
+            dmsReady = true;
+            emit();
+          },
+        );
+      },
+      onCancel: () async {
+        await publicSub?.cancel();
+        await directSub?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<Channel> openDirectMessage({
+    required String workspaceId,
+    required ChatAuthor me,
+    required ChatMember other,
+  }) async {
+    if (other.uid == me.uid) {
+      throw const ChatException("You can't message yourself.");
+    }
+    final members = DirectMessages.membersOf(me.uid, other.uid);
+    final ref = _channels.doc(DirectMessages.idFor(me.uid, other.uid));
+    try {
+      final existing = await ref.get();
+      if (!existing.exists) {
+        try {
+          await ref.set({
+            'workspaceId': workspaceId,
+            'name': 'dm',
+            'type': ChannelType.dm.name,
+            'members': members,
+            'memberNames': {
+              me.uid: me.displayName ?? 'Member',
+              other.uid: other.displayName,
+            },
+            'createdBy': me.uid,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        } on FirebaseException catch (e) {
+          // The other member started it at the same moment: use theirs.
+          if (e.code != 'permission-denied' || !(await ref.get()).exists) {
+            rethrow;
+          }
+        }
+      }
+      return _channelFromDoc(await ref.get());
+    } on FirebaseException catch (e) {
+      throw ChatException("Couldn't open the conversation (${e.code}).");
+    }
   }
 
   @override
@@ -391,6 +512,7 @@ class FirestoreChatRepository implements ChatRepository {
     ChannelType.general => 0,
     ChannelType.standup => 1,
     ChannelType.custom => 2,
+    ChannelType.dm => 3,
   };
 
   Channel _channelFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -404,6 +526,16 @@ class FirestoreChatRepository implements ChatRepository {
       projectId: data['projectId'] as String?,
       projectName: data['projectName'] as String?,
       archived: data['archived'] == true,
+      members: [
+        for (final m in (data['members'] as List?) ?? const [])
+          if (m is String) m,
+      ],
+      memberNames: {
+        for (final e
+            in ((data['memberNames'] as Map?) ?? const {}).entries)
+          if (e.key is String && e.value is String)
+            e.key as String: e.value as String,
+      },
     );
   }
 

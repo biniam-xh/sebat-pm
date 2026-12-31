@@ -18,6 +18,8 @@ import { cleanupFor } from "./deletion";
 import {
   MessageKind,
   chunks,
+  directRecipients,
+  directTitleFor,
   messageAudience,
   messageTitleFor,
   notifyLevelOf,
@@ -130,6 +132,7 @@ function attachmentCount(doc: Record<string, unknown>): number {
  * - T-028: everyone else gets "X in #channel" per their `notifyLevel`
  *   ("all" by default; "mentions" keeps only tags and board updates).
  *   Standup posts reach only the people they tag.
+ * - T-029: a direct message notifies only its other member, always.
  *
  * The export keeps its T-023 name so deploys update it in place.
  */
@@ -141,6 +144,21 @@ export const onMessageMention = onDocumentCreated(
 
     const { channelId, messageId } = event.params;
     const authorId = String(message.authorId ?? "");
+    const db = getFirestore();
+    const channelSnap = await db.doc(`channels/${channelId}`).get();
+
+    if (channelSnap.get("type") === "dm") {
+      const recipients = directRecipients(channelSnap.get("members"), authorId);
+      await sendMentionPush({
+        recipients,
+        title: directTitleFor(message.authorName),
+        body: previewText(message.bodyMd, attachmentCount(message)),
+        data: { type: "direct", channelId, messageId },
+        tag: messageId,
+        log: { channelId, messageId, kind: "dm" },
+      });
+      return;
+    }
     const standup = authorId === BOT_UID ? message.standup : undefined;
     const kind: MessageKind = standup
       ? "standup"
@@ -154,7 +172,6 @@ export const onMessageMention = onDocumentCreated(
       standup ? 500 : undefined,
     );
 
-    const db = getFirestore();
     // Everyone's level and tokens, unless only the tagged can be notified.
     let tokens: Map<string, unknown> | undefined;
     let others: string[] = [];
@@ -188,7 +205,7 @@ export const onMessageMention = onDocumentCreated(
       return;
     }
 
-    const channelName = (await db.doc(`channels/${channelId}`).get()).get("name");
+    const channelName = channelSnap.get("name");
     const body = previewText(message.bodyMd, attachmentCount(message));
     await sendMentionPush({
       recipients: mentioned,

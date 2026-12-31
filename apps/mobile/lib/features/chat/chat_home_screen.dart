@@ -13,6 +13,7 @@ import 'package:sebatpm/features/chat/data/attachment_storage.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
 import 'package:sebatpm/features/chat/data/unread_tracker.dart';
+import 'package:sebatpm/features/chat/member_picker_sheet.dart';
 import 'package:sebatpm/features/chat/standup_settings_sheet.dart';
 
 /// Chat mode: realtime channels (T-014) and messages + composer (T-018).
@@ -64,7 +65,7 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     final tracker = UnreadTracker(repository, uid)..addListener(_onUnread);
     _unread = tracker;
     _unreadChannelsSub = repository
-        .watchChannels(workspaceId)
+        .watchChannels(workspaceId, memberUid: uid)
         .listen(tracker.setChannels, onError: (Object _) {});
   }
 
@@ -167,7 +168,17 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
   @override
   void didUpdateWidget(ChatHomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.author?.uid != widget.author?.uid) _startUnread();
+    if (oldWidget.author?.uid != widget.author?.uid) {
+      final repository = _repository;
+      final workspaceId = _workspaceId;
+      if (repository != null && workspaceId != null) {
+        _channels = repository.watchChannels(
+          workspaceId,
+          memberUid: widget.author?.uid,
+        );
+      }
+      _startUnread();
+    }
   }
 
   @override
@@ -188,7 +199,10 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     if (scope.repository != _repository || scope.workspaceId != _workspaceId) {
       _repository = scope.repository;
       _workspaceId = scope.workspaceId;
-      _channels = scope.repository.watchChannels(scope.workspaceId);
+      _channels = scope.repository.watchChannels(
+        scope.workspaceId,
+        memberUid: widget.author?.uid,
+      );
       _selectedChannelId = TeamBootstrap.channelIdFor(
         scope.workspaceId,
         TeamBootstrap.generalChannelName,
@@ -229,6 +243,38 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     }
   }
 
+  /// Picks a member and opens (or starts) a direct message (T-029).
+  Future<void> _startDirectMessage() async {
+    final repository = _repository;
+    final author = widget.author;
+    final workspaceId = _workspaceId;
+    if (repository == null || author == null || workspaceId == null) return;
+    final other = await showModalBottomSheet<ChatMember>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => MemberPickerSheet(
+        members: repository.watchMembers(),
+        myUid: author.uid,
+      ),
+    );
+    if (other == null || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final dm = await repository.openDirectMessage(
+        workspaceId: workspaceId,
+        me: author,
+        other: other,
+      );
+      if (!mounted) return;
+      setState(() {
+        _selectedChannelId = dm.id;
+        _sidebarOpen = false;
+      });
+    } on ChatException catch (e) {
+      messenger?.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final repository = _repository;
@@ -266,11 +312,13 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                   error: snapshot.hasError,
                   selectedId: _selectedChannelId,
                   canCreate: widget.author != null,
+                  myUid: widget.author?.uid,
                   onSelect: (c) => setState(() {
                     _selectedChannelId = c.id;
                     _sidebarOpen = false;
                   }),
                   onCreate: _createChannel,
+                  onStartDirect: _startDirectMessage,
                 ),
               ),
               const VerticalDivider(width: 1),
@@ -301,9 +349,19 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
                               setState(() => _sidebarOpen = !_sidebarOpen),
                         ),
                         const SizedBox(width: 4),
+                        if (selected != null && selected.isDirect) ...[
+                          PersonAvatar(
+                            uid: selected.partnerOf(widget.author?.uid) ?? '',
+                            name: selected.titleFor(widget.author?.uid),
+                            radius: 12,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         Expanded(
                           child: Text(
-                            selected == null ? 'Channels' : '#${selected.name}',
+                            selected == null
+                                ? 'Channels'
+                                : selected.titleFor(widget.author?.uid),
                             style: theme.textTheme.titleMedium,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -386,9 +444,13 @@ class _ChannelSidebar extends StatelessWidget {
     required this.unreadFor,
     required this.showArchived,
     required this.onToggleArchived,
+    required this.myUid,
+    required this.onStartDirect,
   });
 
   final List<Channel> channels;
+  final String? myUid;
+  final VoidCallback onStartDirect;
   final int Function(String channelId) unreadFor;
   final bool showArchived;
   final VoidCallback onToggleArchived;
@@ -401,7 +463,12 @@ class _ChannelSidebar extends StatelessWidget {
 
   List<Channel> get archived => [
     for (final c in channels)
-      if (c.archived) c,
+      if (c.archived && !c.isDirect) c,
+  ];
+
+  List<Channel> get direct => [
+    for (final c in channels)
+      if (c.isDirect) c,
   ];
 
   Widget _channelTile(BuildContext context, Channel c) {
@@ -412,8 +479,17 @@ class _ChannelSidebar extends StatelessWidget {
       key: ValueKey('channel-${c.id}'),
       dense: true,
       selected: c.id == selectedId,
+      horizontalTitleGap: 8,
+      minLeadingWidth: 0,
+      leading: c.isDirect
+          ? PersonAvatar(
+              uid: c.partnerOf(myUid) ?? '',
+              name: c.titleFor(myUid),
+              radius: 10,
+            )
+          : null,
       title: Text(
-        '#${c.name}',
+        c.titleFor(myUid),
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontWeight: unread ? FontWeight.w700 : null,
@@ -476,7 +552,7 @@ class _ChannelSidebar extends StatelessWidget {
               padding: EdgeInsets.all(16),
               child: Text("Couldn't load channels."),
             ),
-          for (final c in channels.where((c) => !c.archived))
+          for (final c in channels.where((c) => !c.archived && !c.isDirect))
             _channelTile(context, c),
           if (archived.isNotEmpty) ...[
             const Divider(height: 16),
@@ -496,6 +572,30 @@ class _ChannelSidebar extends StatelessWidget {
             ),
             if (showArchived)
               for (final c in archived) _channelTile(context, c),
+          ],
+          if (!loading && !error && canCreate) ...[
+            const Divider(height: 16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Direct messages',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('new-dm'),
+                    tooltip: 'New direct message',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.add, size: 20),
+                    onPressed: onStartDirect,
+                  ),
+                ],
+              ),
+            ),
+            for (final c in direct) _channelTile(context, c),
           ],
         ],
       ),
@@ -617,7 +717,11 @@ class _ChannelPaneState extends State<_ChannelPane> {
               if (messages.isEmpty) {
                 return Center(
                   child: Text(
-                    'No messages in #${widget.channel.name} yet.',
+                    widget.channel.isDirect
+                        ? 'This is the start of your conversation with '
+                              '${widget.channel.titleFor(widget.author?.uid)}.'
+                        : 'No messages in #${widget.channel.name} yet.',
+                    textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),
                 );
@@ -666,7 +770,8 @@ class _ChannelPaneState extends State<_ChannelPane> {
               if (focused) widget.onComposerFocused();
             },
             child: RichComposer(
-              hintText: 'Message #${widget.channel.name}',
+              hintText:
+                  'Message ${widget.channel.titleFor(widget.author?.uid)}',
               enabled: widget.author != null,
               canAttach: widget.repository.supportsAttachments,
               pickAttachments: widget.pickAttachments,

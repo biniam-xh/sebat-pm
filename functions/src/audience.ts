@@ -8,6 +8,9 @@
  *   - "mentions": only tags and bot posts (board updates).
  * Standup posts reach only the people they tag: the kickoff tags everyone,
  * the follow-up tags only those still missing.
+ *
+ * Direct messages (T-029) always reach the other member, whatever their
+ * level, and never anyone outside the conversation.
  */
 
 export type NotifyLevel = "all" | "mentions";
@@ -42,6 +45,27 @@ export function messageAudience(opts: {
     }
   }
   return out;
+}
+
+/** Who a direct message notifies: its members except the author. */
+export function directRecipients(members: unknown, authorId: string): string[] {
+  if (!Array.isArray(members)) return [];
+  return [
+    ...new Set(
+      members.filter(
+        (m): m is string => typeof m === "string" && m.length > 0 && m !== authorId,
+      ),
+    ),
+  ];
+}
+
+/** Title for a direct message: "<Name> · Direct message". */
+export function directTitleFor(authorName: unknown): string {
+  const who =
+    typeof authorName === "string" && authorName.trim().length > 0
+      ? authorName.trim()
+      : "Someone";
+  return `${who} · Direct message`;
 }
 
 /** Title for a message the member is not tagged in. */

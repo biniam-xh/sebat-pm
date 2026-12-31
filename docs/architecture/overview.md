@@ -78,7 +78,11 @@ workspaces/{workspaceId}
   members/{userId}             # later when roles return
 
 channels/{channelId}           # id = `{workspaceId}_{name}` (name unique per workspace)
-  workspaceId, name, type: general | custom | standup,
+                               # T-029 direct messages: id = `dm_{uidA}_{uidB}` (uids sorted)
+  workspaceId, name ('dm' for direct messages), type: general | custom | standup | dm,
+  members[2]?, memberNames? {uid: name} (dm only; only members may read the
+    channel or its messages, so channel lists query either
+    `type in [general, standup, custom]` or `members array-contains uid`),
   projectId?, projectName? (denormalized, T-021), archived? (custom only, read-only when true, T-027),
   createdBy, createdAt
   messages/{messageId}

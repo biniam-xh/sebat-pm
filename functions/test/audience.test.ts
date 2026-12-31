@@ -4,6 +4,8 @@ import { test } from "node:test";
 import {
   AudienceUser,
   chunks,
+  directRecipients,
+  directTitleFor,
   messageAudience,
   messageTitleFor,
   notifyLevelOf,
@@ -66,4 +68,12 @@ test("tokens are sent in FCM-sized batches", () => {
   const xs = Array.from({ length: 1001 }, (_, i) => i);
   assert.deepEqual(chunks(xs).map((c) => c.length), [500, 500, 1]);
   assert.deepEqual(chunks([]), []);
+});
+
+test("a direct message notifies only its other member", () => {
+  assert.deepEqual(directRecipients(["ana", "me"], "me"), ["ana"]);
+  assert.deepEqual(directRecipients(["ana", "ana", "", 3], "me"), ["ana"]);
+  assert.deepEqual(directRecipients(undefined, "me"), []);
+  assert.equal(directTitleFor("Ana"), "Ana · Direct message");
+  assert.equal(directTitleFor(null), "Someone · Direct message");
 });
