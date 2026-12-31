@@ -30,11 +30,24 @@ android {
         versionName = flutter.versionName
     }
 
+    // CI points SEBATPM_DEBUG_KEYSTORE at the team's shared debug keystore so its
+    // APKs carry the same signature as local builds (Google sign-in's SHA-1 and
+    // installing over an existing app both depend on it).
+    val ciKeystore = System.getenv("SEBATPM_DEBUG_KEYSTORE")?.let { file(it) }
+    if (ciKeystore != null) {
+        signingConfigs.create("ci") {
+            storeFile = ciKeystore
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ciKeystore != null) "ci" else "debug")
         }
     }
 }

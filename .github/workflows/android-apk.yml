@@ -4,7 +4,8 @@
 # Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   GOOGLE_SERVICES_JSON     base64 of apps/mobile/android/app/google-services.json
 #   FIREBASE_OPTIONS_DART    base64 of apps/mobile/lib/firebase_options.dart
-#   ANDROID_DEBUG_KEYSTORE   base64 of ~/.android/debug.keystore
+#   ANDROID_DEBUG_KEYSTORE   base64 of ~/.android/debug.keystore (passed to Gradle
+#                            through SEBATPM_DEBUG_KEYSTORE)
 #
 # The release build is signed with the debug key (see android/app/build.gradle.kts).
 # Using the same keystore as local builds keeps Google sign-in working (its SHA-1
@@ -54,8 +55,8 @@ jobs:
           done
           echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
           echo "$FIREBASE_OPTIONS_DART" | base64 -d > lib/firebase_options.dart
-          mkdir -p ~/.android
-          echo "$ANDROID_DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "$ANDROID_DEBUG_KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "SEBATPM_DEBUG_KEYSTORE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
 
       - run: flutter pub get
 
@@ -63,6 +64,13 @@ jobs:
 
       - name: Build APK (phone, arm64)
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
+
+      - name: Check the APK carries the shared signature
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            | grep -i "SHA-256 digest: adee9756295edb16c74af486082933de152485f99afe02df4d8e9a61bf675543" \
+            || { echo "::error::APK is not signed with the shared debug key"; exit 1; }
 
       - name: Name the APK after the branch and commit
         id: apk
