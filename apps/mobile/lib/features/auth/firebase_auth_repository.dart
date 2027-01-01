@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -12,21 +11,16 @@ import 'package:sebatpm/firebase/google_sign_in_config.dart';
 /// Uses `google_sign_in` 6.x (account-picker flow). Credential Manager in 7.x
 /// often returns "No credentials available" on Android emulators.
 class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository({
-    FirebaseAuth? auth,
-    FirebaseFirestore? firestore,
-    GoogleSignIn? googleSignIn,
-  }) : _auth = auth ?? FirebaseAuth.instance,
-       _firestore = firestore ?? FirebaseFirestore.instance,
-       _googleSignIn =
-           googleSignIn ??
-           GoogleSignIn(
-             scopes: const ['email', 'profile'],
-             serverClientId: kGoogleServerClientId,
-           );
+  FirebaseAuthRepository({FirebaseAuth? auth, GoogleSignIn? googleSignIn})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _googleSignIn =
+          googleSignIn ??
+          GoogleSignIn(
+            scopes: const ['email', 'profile'],
+            serverClientId: kGoogleServerClientId,
+          );
 
   final FirebaseAuth _auth;
-  final FirebaseFirestore _firestore;
   final GoogleSignIn _googleSignIn;
 
   @override
@@ -40,11 +34,7 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<void> signInWithGoogle() async {
     if (kIsWeb) {
-      final credential = await _auth.signInWithPopup(GoogleAuthProvider());
-      final user = credential.user;
-      if (user != null) {
-        await _upsertUserProfile(user);
-      }
+      await _auth.signInWithPopup(GoogleAuthProvider());
       return;
     }
 
@@ -67,11 +57,9 @@ class FirebaseAuthRepository implements AuthRepository {
       accessToken: googleAuth.accessToken,
       idToken: idToken,
     );
-    final userCredential = await _auth.signInWithCredential(credential);
-    final user = userCredential.user;
-    if (user != null) {
-      await _upsertUserProfile(user);
-    }
+    // The profile (`users/{uid}`) is set up by the member after an admin
+    // invites them (T-006), not copied from Google on every sign-in.
+    await _auth.signInWithCredential(credential);
   }
 
   @override
@@ -84,18 +72,6 @@ class FirebaseAuthRepository implements AuthRepository {
       }
     }
     await _auth.signOut();
-  }
-
-  Future<void> _upsertUserProfile(User user) async {
-    final ref = _firestore.collection('users').doc(user.uid);
-    final existing = await ref.get();
-    await ref.set({
-      'displayName': user.displayName,
-      'email': user.email,
-      'photoUrl': user.photoURL,
-      'updatedAt': FieldValue.serverTimestamp(),
-      if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
   }
 
   static AuthUser? _mapUser(User? user) {

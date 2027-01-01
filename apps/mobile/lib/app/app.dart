@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -7,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:sebatpm/app/app_shell.dart';
 import 'package:sebatpm/app/router.dart';
 import 'package:sebatpm/app/theme.dart';
+import 'package:sebatpm/core/widgets/people_scope.dart';
 import 'package:sebatpm/data/integration/board_channel_poster.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/data/team/team_bootstrap.dart';
@@ -26,6 +29,8 @@ import 'package:sebatpm/features/projects/data/projects_repository.dart';
 import 'package:sebatpm/features/projects/projects_scope.dart';
 import 'package:sebatpm/features/settings/notification_prefs.dart';
 import 'package:sebatpm/features/settings/settings_screen.dart';
+import 'package:sebatpm/features/team/member_gate.dart';
+import 'package:sebatpm/features/team/team_repository.dart';
 
 /// App bootstrap: theme + auth gate + routing stubs.
 class SebatPmApp extends StatefulWidget {
@@ -71,6 +76,14 @@ class _SebatPmAppState extends State<SebatPmApp> {
   late final FirestoreBoardChannelPoster? _boardPoster;
   late final PushRegistrar? _push;
   late final NotificationPrefsRepository? _notificationPrefs;
+  late final TeamRepository? _team;
+
+  /// The signed-in member (T-006), once they have joined.
+  final _session = ValueNotifier<MemberSession?>(null);
+
+  /// Active members' names and photos, while a member is signed in.
+  final _people = ValueNotifier<Map<String, PersonProfile>>(const {});
+  StreamSubscription<Map<String, PersonProfile>>? _peopleSub;
 
   @override
   void initState() {
@@ -99,6 +112,7 @@ class _SebatPmAppState extends State<SebatPmApp> {
     _notificationPrefs = db == null
         ? null
         : FirestoreNotificationPrefsRepository(db);
+    _team = db == null ? null : FirestoreTeamRepository(db, storage: storage);
     _push =
         widget.pushRegistrar ??
         (firebaseReady && db != null
@@ -116,9 +130,32 @@ class _SebatPmAppState extends State<SebatPmApp> {
 
   @override
   void dispose() {
+    _peopleSub?.cancel();
     _openChannelRequests.dispose();
     _visibleChannel.dispose();
+    _session.dispose();
+    _people.dispose();
     super.dispose();
+  }
+
+  /// Follows the team's profiles only while a member is signed in; the
+  /// rules refuse them to anyone else.
+  void _onSession(MemberSession? session) {
+    if (!mounted) return;
+    final wasIn = _session.value != null;
+    _session.value = session;
+    final team = _team;
+    if (session != null && !wasIn && team != null) {
+      _peopleSub?.cancel();
+      _peopleSub = team.watchPeople().listen(
+        (people) => _people.value = people,
+        onError: (Object e) => debugPrint('People stream failed: $e'),
+      );
+    } else if (session == null && wasIn) {
+      _peopleSub?.cancel();
+      _peopleSub = null;
+      _people.value = const {};
+    }
   }
 
   void _showForegroundPush(ForegroundPush push) {
@@ -159,7 +196,11 @@ class _SebatPmAppState extends State<SebatPmApp> {
     if (user == null) return null;
     return ProjectActor(
       uid: user.uid,
-      displayName: user.displayName ?? user.email ?? 'Member',
+      displayName:
+          _session.value?.displayName ??
+          user.displayName ??
+          user.email ??
+          'Member',
     );
   }
 
@@ -189,6 +230,8 @@ class _SebatPmAppState extends State<SebatPmApp> {
         authRepository: _auth,
         bootstrap: TeamBootstrap(firestore: _db),
         push: _push,
+        team: _team,
+        onSession: _onSession,
         child: const AppShell(),
       ),
       onGenerateRoute: AppRouter.onGenerateRoute,
@@ -225,6 +268,23 @@ class _SebatPmAppState extends State<SebatPmApp> {
     final prefs = _notificationPrefs;
     if (prefs != null) {
       app = SettingsScope(notificationPrefs: prefs, child: app);
+    }
+
+    final team = _team;
+    if (team != null) {
+      final inner = app;
+      app = ValueListenableBuilder<MemberSession?>(
+        valueListenable: _session,
+        builder: (_, session, _) => MemberScope(
+          repository: team,
+          session: session,
+          child: ValueListenableBuilder<Map<String, PersonProfile>>(
+            valueListenable: _people,
+            builder: (_, people, _) =>
+                PeopleScope(people: people, child: inner),
+          ),
+        ),
+      );
     }
 
     return AuthScope(repository: _auth, child: app);

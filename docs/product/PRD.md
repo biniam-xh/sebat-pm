@@ -22,7 +22,7 @@ SebatPM is a mobile app that combines **Slack-like chat** and **Trello-like proj
 ## 3. Personas
 
 - **Member** — Signs in, chats in channels, works on projects/tasks, switches modes.
-- **Admin** (later / v2 multi-workspace) — Invites, roles, standup schedule — **parked** while the product is still bootstrapping a default workspace.
+- **Admin** — Invites people by email, makes others admin, removes people (T-006). Multi-workspace roles stay parked.
 
 ## 4. Domain model
 
@@ -40,7 +40,7 @@ SebatPM is a mobile app that combines **Slack-like chat** and **Trello-like proj
 | **StandupRun** | Lives in `#standup`; ordered participants, answers, timeout, summary (execution later). |
 | **Attachment** | Storage metadata; ≤10 MB. |
 
-Parked entities (v2 / later): Workspace invites, multi-workspace, Reminder. Standup **channel** is in MVP seed; standup **bot schedule/run** is a later phase.
+Parked entities (v2 / later): per-workspace invites, multi-workspace, Reminder. The single team is invite-only (T-006). Standup **channel** is in MVP seed; standup **bot schedule/run** is a later phase.
 
 ## 5. Functional requirements
 
@@ -95,11 +95,11 @@ Parked entities (v2 / later): Workspace invites, multi-workspace, Reminder. Stan
 - Attachment limit: 10 MB per file; images and common document types.
 - Soft delete / archive for projects and tasks.
 - Optimistic UI + basic local cache; full offline-first sync is out of scope.
-- Authenticated access to shared-team data; tighten roles when multi-workspace returns.
+- Invite-only access (T-006): only invited Google accounts get in; they set a display name and optional photo, editable in Settings.
 
 ## 7. Out of scope (v2+)
 
-- Multi-workspace create UI, invites, owner/admin role UX
+- Multi-workspace create UI, per-workspace invites and roles (single-team invites shipped in T-006); automatic invite emails
 - Private group channels (one-to-one direct messages shipped in T-029)
 - Story points, sprints, Gantt, custom workflows, subtasks
 - Meeting reminders (parked until after dual-mode + standup run)

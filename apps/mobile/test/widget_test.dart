@@ -10,6 +10,7 @@ import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/firebase_options.dart';
 
 import 'fake_auth_repository.dart';
+import 'support/team_seed.dart';
 
 void main() {
   testWidgets('signed-out cold start shows Google sign-in', (tester) async {
@@ -28,10 +29,10 @@ void main() {
   ) async {
     final auth = FakeAuthRepository.signedIn();
     addTearDown(auth.dispose);
+    final db = FakeFirebaseFirestore();
+    await seedTester(db);
 
-    await tester.pumpWidget(
-      SebatPmApp(authRepository: auth, firestore: FakeFirebaseFirestore()),
-    );
+    await tester.pumpWidget(SebatPmApp(authRepository: auth, firestore: db));
     // Let bootstrap seed #general and the channel stream deliver it.
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 50));
@@ -75,9 +76,9 @@ void main() {
   ) async {
     final auth = FakeAuthRepository.signedIn();
     addTearDown(auth.dispose);
-    await tester.pumpWidget(
-      SebatPmApp(authRepository: auth, firestore: FakeFirebaseFirestore()),
-    );
+    final db = FakeFirebaseFirestore();
+    await seedTester(db);
+    await tester.pumpWidget(SebatPmApp(authRepository: auth, firestore: db));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }

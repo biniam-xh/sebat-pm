@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:sebatpm/core/widgets/people_scope.dart';
+
 /// Round initial avatar with a colour fixed per person, so members are easy
 /// to tell apart. The colour comes from the uid (not the name), so it is the
 /// same on every device and does not change when someone renames themselves.
@@ -9,11 +11,16 @@ class PersonAvatar extends StatelessWidget {
     required this.uid,
     required this.name,
     this.radius = 16,
+    this.photoUrl,
   });
 
   final String uid;
   final String name;
   final double radius;
+
+  /// Shown instead of the initial when set; otherwise the photo comes from
+  /// the member's profile (T-006) when a [PeopleScope] knows it.
+  final String? photoUrl;
 
   /// Dark enough for white initials to stay readable.
   static const palette = <Color>[
@@ -44,10 +51,15 @@ class PersonAvatar extends StatelessWidget {
     final initial = trimmed.isEmpty
         ? '?'
         : trimmed.characters.first.toUpperCase();
+    final photo = photoUrl ?? PeopleScope.profileOf(context, uid)?.photoUrl;
     return CircleAvatar(
       radius: radius,
       backgroundColor: colorFor(uid),
       foregroundColor: Colors.white,
+      foregroundImage: photo == null || photo.isEmpty
+          ? null
+          : NetworkImage(photo),
+      onForegroundImageError: photo == null || photo.isEmpty ? null : (_, _) {},
       child: Text(initial),
     );
   }

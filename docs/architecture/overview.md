@@ -68,8 +68,15 @@ apps/mobile/lib/
 MVP supports **multiple workspaces** in the model, but bootstraps a single default workspace named `Sebat` for the user. Prefer workspace-scoped collections so later switch-over is straightforward.
 
 ```
-users/{userId}
-  displayName, email, photoUrl, fcmTokens[], readBaselineAt? (T-026), createdAt
+members/{email}                # T-006, id = lowercase email; who may use the app
+  email, role: 'member' | 'admin', status: 'invited' | 'active',
+  invitedBy, invitedAt, uid? + joinedAt? (set when they join)
+
+users/{userId}                 # written by the member (profile setup / Settings), not from Google
+  displayName (1–50), email, photoUrl? (their upload), notifyLevel? (T-028),
+  readBaselineAt? (T-026), createdAt, updatedAt
+  private/push                 # T-006, private to the user and the server
+    fcmTokens[]
   channelReads/{channelId}     # T-026, private to the user
     lastReadAt
 
@@ -137,19 +144,23 @@ attachments/{attachmentId}/...
 # or scoped:
 projects/{projectId}/tasks/{taskId}/{commentId}/{attachmentId}/{fileName}
 channels/{channelId}/{messageId}/{attachmentId}
+users/{uid}/avatar/{file}      # T-006 profile pictures, images ≤ 5 MB, owner writes
 ```
 
 Limits: max 10 MB per file; allow images and common docs. Validate in client and Storage rules.
 
 ## 6. Security rules (sketch)
 
-Principles (MVP shared team):
+Principles (invite-only shared team, T-006):
 
-- Authenticated only for reads/writes.
-- Any authenticated user may read/write shared-team channels, projects, tasks (tighten when roles/workspaces return).
+- A Google account gets in only if `members/{its lowercase email}` exists and its email is verified. `isMember()` (status `active`) gates every team collection and all Storage files; `isAdmin()` adds `role == 'admin'`.
+- Strangers can read only their own (missing) `members` entry, so the app can tell them they have no access.
+- Invited people (`isInvited()`) may write their own profile, upload their own avatar, and join by setting their entry to `active` with their uid. They see no team data until then.
+- Admins invite (entry created as `invited`, lowercase email id, `invitedBy` = them), change roles and remove people. Nobody changes or removes their own entry, so an admin always remains.
+- Profiles are readable by members; push tokens live in `users/{uid}/private/push`, readable only by the user and the server.
 - Attachment metadata must match authenticated uploader; size/MIME validated.
 
-When multi-workspace returns, restore membership helpers (`isMember`, `isAdmin`).
+Existing accounts were made members once with `functions/scripts/migrate-members.mjs`.
 
 ## 7. Cloud Functions
 
@@ -157,7 +168,7 @@ When multi-workspace returns, restore membership helpers (`isMember`, `isAdmin`)
 |----------|---------|----------|
 | `ensureSeedChannels` | Deploy / first run / Auth create | Seed `#general` and `#standup` if missing |
 | `onMessageDeleted` | Message delete (T-024) | Deletes the message's Storage files and `attachments/{id}` docs; clients may only delete their own message within 1 hour (rules) |
-| `onMention` | Message / task comment create | `onMessageMention` (data: `channelId`) and `onCommentMention` (data: `projectId`, `taskId`) push to mentioned members except the author; dead tokens pruned. T-028: `onMessageMention` also pushes "<Name> in #channel" to other members whose `users.notifyLevel` is `all` (default); `mentions` members get only tags and board updates; standup posts reach only those they tag |
+| `onMention` | Message / task comment create | Only active members (T-006) are notified; tokens come from `users/{uid}/private/push` (and the legacy `fcmTokens` field). `onMessageMention` (data: `channelId`) and `onCommentMention` (data: `projectId`, `taskId`) push to mentioned members except the author; dead tokens pruned. T-028: `onMessageMention` also pushes "<Name> in #channel" to other members whose `users.notifyLevel` is `all` (default); `mentions` members get only tags and board updates; standup posts reach only those they tag |
 | `onTaskAssigned` | Task update | Notify new assignees |
 | `onTaskStatusChanged` (opt) | Task status update | If project has `channelId` and posting enabled, write board-event message |
 

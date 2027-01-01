@@ -10,6 +10,7 @@ import 'package:sebatpm/features/projects/data/project_models.dart';
 import 'package:sebatpm/features/projects/data/projects_repository.dart';
 import 'package:sebatpm/features/projects/projects_scope.dart';
 import 'package:sebatpm/features/projects/task_detail_screen.dart';
+import '../support/team_seed.dart';
 
 const mia = ProjectActor(uid: 'mia', displayName: 'Mia');
 
@@ -51,8 +52,8 @@ void main() {
     db = FakeFirebaseFirestore();
     storage = FakeAttachmentStorage();
     repo = FirestoreProjectsRepository(db, storage: storage);
-    await db.collection('users').doc('mia').set({'displayName': 'Mia'});
-    await db.collection('users').doc('bob').set({'displayName': 'Bob Stone'});
+    await seedMember(db, uid: 'mia', name: 'Mia');
+    await seedMember(db, uid: 'bob', name: 'Bob Stone');
     project = await repo.createProject(
       workspaceId: 'default',
       name: 'Mobile App',

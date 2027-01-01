@@ -25,7 +25,8 @@ class ForegroundPush {
   final String? taskId;
 }
 
-/// Device push registration (T-023). Keeps `users/{uid}.fcmTokens` in step
+/// Device push registration (T-023). Keeps `users/{uid}/private/push`
+/// `fcmTokens` (private since T-006) in step
 /// with the signed-in account and routes notification taps to a channel.
 abstract class PushRegistrar {
   /// Requests permission, saves this device's token for [uid], and starts
@@ -111,9 +112,9 @@ class FirebasePushRegistrar implements PushRegistrar {
     _token = null;
     try {
       if (uid != null && token != null) {
-        await _db.doc('users/$uid').update({
+        await _db.doc('users/$uid/private/push').set({
           'fcmTokens': FieldValue.arrayRemove([token]),
-        });
+        }, SetOptions(merge: true));
       }
       // Invalidate the token too: if the write above fails, the function
       // prunes the now-dead token instead of pushing to the wrong account.
@@ -125,7 +126,7 @@ class FirebasePushRegistrar implements PushRegistrar {
 
   Future<void> _saveToken(String uid, String token) async {
     _token = token;
-    await _db.doc('users/$uid').set({
+    await _db.doc('users/$uid/private/push').set({
       'fcmTokens': FieldValue.arrayUnion([token]),
     }, SetOptions(merge: true));
   }

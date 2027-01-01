@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:sebatpm/data/team/active_profiles.dart';
 import 'package:sebatpm/data/content/attachment_storage.dart';
 import 'package:sebatpm/data/content/rich_content.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
@@ -470,25 +471,11 @@ class FirestoreProjectsRepository implements ProjectsRepository {
   // ---- Members ----------------------------------------------------------
 
   @override
-  Stream<List<Member>> watchMembers() =>
-      _db.collection('users').snapshots().map((snap) {
-        final list = [
-          for (final d in snap.docs)
-            Member(
-              uid: d.id,
-              displayName:
-                  _nonEmpty(d.data()['displayName']) ??
-                  _nonEmpty(d.data()['email']) ??
-                  'Member',
-            ),
-        ];
-        list.sort(
-          (a, b) => a.displayName.toLowerCase().compareTo(
-            b.displayName.toLowerCase(),
-          ),
-        );
-        return list;
-      });
+  Stream<List<Member>> watchMembers() => watchActiveProfiles(_db).map(
+    (people) => [
+      for (final p in people) Member(uid: p.uid, displayName: p.displayName),
+    ],
+  );
 
   // ---- Comments (T-013) ----------------------------------------------------
 
@@ -669,9 +656,6 @@ class FirestoreProjectsRepository implements ProjectsRepository {
             if (e is String) e,
         ]
       : const [];
-
-  static String? _nonEmpty(Object? v) =>
-      v is String && v.trim().isNotEmpty ? v.trim() : null;
 
   static String _required(String value, String label, int max) {
     final clean = value.trim();

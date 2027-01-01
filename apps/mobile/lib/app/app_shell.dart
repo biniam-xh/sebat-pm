@@ -8,6 +8,7 @@ import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/notifications/notifications_scope.dart';
 import 'package:sebatpm/features/projects/projects_home_screen.dart';
 import 'package:sebatpm/features/settings/settings_screen.dart';
+import 'package:sebatpm/features/team/member_gate.dart';
 
 /// Dual-mode shell: Chat (default) | Projects.
 ///
@@ -73,9 +74,11 @@ class _AppShellState extends State<AppShell> {
     if (user == null) {
       return null;
     }
+    // The name the member chose (T-006), else the Google one.
+    final session = MemberScope.maybeOf(context)?.session;
     return ChatAuthor(
       uid: user.uid,
-      displayName: user.displayName ?? user.email,
+      displayName: session?.displayName ?? user.displayName ?? user.email,
     );
   }
 
@@ -89,7 +92,9 @@ class _AppShellState extends State<AppShell> {
         builder: (_) => SettingsScreen(
           uid: user.uid,
           repository: prefs,
-          displayName: user.displayName,
+          displayName:
+              MemberScope.maybeOf(context)?.session?.displayName ??
+              user.displayName,
           email: user.email,
         ),
       ),

@@ -15,6 +15,7 @@ import {
   tokensByUser,
 } from "./mentions";
 import { cleanupFor } from "./deletion";
+import { activeUids, mergeTokens } from "./members";
 import {
   MessageKind,
   chunks,
@@ -43,10 +44,16 @@ import {
 
 initializeApp();
 
+/** Uids of active team members (T-006); only they are notified. */
+async function loadActiveUids(db: Firestore): Promise<Set<string>> {
+  const snap = await db.collection("members").where("status", "==", "active").get();
+  return activeUids(snap.docs.map((d) => d.data()));
+}
+
 /**
- * Sends one notification to every device of [recipients] and prunes tokens
- * FCM reports as dead. [data] routes the tap on the device. [tokens] maps
- * uids to their `fcmTokens` when the caller already loaded the user docs.
+ * Sends one notification to every device of [recipients] who is an active
+ * member and prunes tokens FCM reports as dead. [data] routes the tap on the
+ * device. [active] is the active-member set when the caller already has it.
  */
 async function sendMentionPush(opts: {
   recipients: string[];
@@ -55,24 +62,22 @@ async function sendMentionPush(opts: {
   data: Record<string, string>;
   tag: string;
   log: Record<string, unknown>;
-  tokens?: Map<string, unknown>;
+  active?: Set<string>;
 }): Promise<void> {
   if (opts.recipients.length === 0) return;
   const db = getFirestore();
-  let users: Array<{ uid: string; fcmTokens: unknown }>;
-  if (opts.tokens) {
-    const known = opts.tokens;
-    users = opts.recipients
-      .filter((uid) => known.has(uid))
-      .map((uid) => ({ uid, fcmTokens: known.get(uid) }));
-  } else {
-    const userSnaps = await Promise.all(
-      opts.recipients.map((uid) => db.doc(`users/${uid}`).get()),
-    );
-    users = userSnaps
-      .filter((s) => s.exists)
-      .map((s) => ({ uid: s.id, fcmTokens: s.get("fcmTokens") }));
-  }
+  const active = opts.active ?? (await loadActiveUids(db));
+  const recipients = opts.recipients.filter((uid) => active.has(uid));
+  if (recipients.length === 0) return;
+  const users = await Promise.all(
+    recipients.map(async (uid) => {
+      const [priv, profile] = await Promise.all([
+        db.doc(`users/${uid}/private/push`).get(),
+        db.doc(`users/${uid}`).get(),
+      ]);
+      return { uid, fcmTokens: mergeTokens(priv.get("fcmTokens"), profile.get("fcmTokens")) };
+    }),
+  );
   const targets = tokensByUser(users);
   if (targets.length === 0) {
     logger.info("No tokens for recipients", { ...opts.log, recipients: opts.recipients });
@@ -103,17 +108,21 @@ async function sendMentionPush(opts: {
       .filter(({ r }) => !r.success && isDeadTokenError(r.error?.code));
     pruned += dead.length;
     await Promise.all(
-      dead.map(({ target }) =>
+      dead.flatMap(({ target }) => [
+        db.doc(`users/${target.uid}/private/push`).set(
+          { fcmTokens: FieldValue.arrayRemove(target.token) },
+          { merge: true },
+        ),
         db.doc(`users/${target.uid}`).update({
           fcmTokens: FieldValue.arrayRemove(target.token),
-        }),
-      ),
+        }).catch(() => undefined),
+      ]),
     );
   }
 
   logger.info("Push sent", {
     ...opts.log,
-    recipients: opts.recipients.length,
+    recipients: recipients.length,
     success,
     failure,
     pruned,
@@ -172,20 +181,21 @@ export const onMessageMention = onDocumentCreated(
       standup ? 500 : undefined,
     );
 
-    // Everyone's level and tokens, unless only the tagged can be notified.
-    let tokens: Map<string, unknown> | undefined;
+    // Every active member's level, unless only the tagged can be notified.
+    const active = await loadActiveUids(db);
     let others: string[] = [];
     if (kind !== "standup") {
       const usersSnap = await db.collection("users").get();
-      tokens = new Map(usersSnap.docs.map((d) => [d.id, d.get("fcmTokens")]));
       others = messageAudience({
         authorId,
         kind,
         mentioned,
-        users: usersSnap.docs.map((d) => ({
-          uid: d.id,
-          level: notifyLevelOf(d.get("notifyLevel")),
-        })),
+        users: usersSnap.docs
+          .filter((d) => active.has(d.id))
+          .map((d) => ({
+            uid: d.id,
+            level: notifyLevelOf(d.get("notifyLevel")),
+          })),
       });
     }
     if (mentioned.length === 0 && others.length === 0) return;
@@ -201,6 +211,7 @@ export const onMessageMention = onDocumentCreated(
         data: { ...data, type: "mention" },
         tag: messageId,
         log,
+        active,
       });
       return;
     }
@@ -214,7 +225,7 @@ export const onMessageMention = onDocumentCreated(
       data: { ...data, type: "mention" },
       tag: messageId,
       log: { ...log, audience: "mentioned" },
-      tokens,
+      active,
     });
     await sendMentionPush({
       recipients: others,
@@ -223,7 +234,7 @@ export const onMessageMention = onDocumentCreated(
       data,
       tag: messageId,
       log: { ...log, audience: "others" },
-      tokens,
+      active,
     });
   },
 );
@@ -288,10 +299,14 @@ export const onMessageDeleted = onDocumentDeleted(
   },
 );
 
-/** Members the standup pings: signed-in users with a display name. */
+/** Members the standup pings: active members (T-006) with a display name. */
 async function loadMembers(db: Firestore): Promise<Member[]> {
-  const snap = await db.collection("users").get();
+  const [snap, active] = await Promise.all([
+    db.collection("users").get(),
+    loadActiveUids(db),
+  ]);
   return snap.docs
+    .filter((d) => active.has(d.id))
     .map((d) => ({ uid: d.id, name: String(d.get("displayName") ?? "").trim() }))
     .filter((m) => m.name.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name));

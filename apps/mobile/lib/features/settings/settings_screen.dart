@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:sebatpm/core/widgets/person_avatar.dart';
 import 'package:sebatpm/features/settings/notification_prefs.dart';
+import 'package:sebatpm/features/team/member_gate.dart';
+import 'package:sebatpm/features/team/members_screen.dart';
+import 'package:sebatpm/features/team/profile_screen.dart';
 
 /// Gives the shell the settings repository (T-028).
 class SettingsScope extends InheritedWidget {
@@ -20,8 +24,8 @@ class SettingsScope extends InheritedWidget {
       notificationPrefs != oldWidget.notificationPrefs;
 }
 
-/// The member's settings page (T-028): account details and which messages
-/// notify them.
+/// The member's settings page: their profile and the team (T-006), and
+/// which messages notify them (T-028).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -63,6 +67,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scope = MemberScope.maybeOf(context);
+    final session = scope?.session;
     final name = widget.displayName?.trim();
     final email = widget.email?.trim();
     return Scaffold(
@@ -71,7 +77,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
         top: false,
         child: ListView(
           children: [
-            if ((name?.isNotEmpty ?? false) || (email?.isNotEmpty ?? false))
+            if (scope != null && session != null) ...[
+              ListTile(
+                key: const Key('settings-profile'),
+                leading: PersonAvatar(
+                  uid: session.uid,
+                  name: session.displayName,
+                  photoUrl: session.photoUrl ?? '',
+                  radius: 24,
+                ),
+                title: Text(session.displayName),
+                subtitle: Text(
+                  session.isAdmin ? '${session.email} · Admin' : session.email,
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProfileScreen(
+                      uid: session.uid,
+                      email: session.email,
+                      repository: scope.repository,
+                      initialName: session.displayName,
+                      initialPhotoUrl: session.photoUrl,
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                key: const Key('settings-members'),
+                leading: const Icon(Icons.group_outlined),
+                title: const Text('Members'),
+                subtitle: Text(
+                  session.isAdmin
+                      ? 'Invite people and manage the team'
+                      : 'Who is on the team',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MembersScreen(
+                      repository: scope.repository,
+                      me: session,
+                    ),
+                  ),
+                ),
+              ),
+            ] else if ((name?.isNotEmpty ?? false) ||
+                (email?.isNotEmpty ?? false))
               ListTile(
                 leading: const Icon(Icons.account_circle_outlined),
                 title: Text(name?.isNotEmpty == true ? name! : email!),
@@ -92,8 +144,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             StreamBuilder<NotificationLevel>(
               stream: _level,
               builder: (context, snap) {
-                final current =
-                    _pending ?? snap.data ?? NotificationLevel.all;
+                final current = _pending ?? snap.data ?? NotificationLevel.all;
                 return RadioGroup<NotificationLevel>(
                   groupValue: current,
                   onChanged: (v) {

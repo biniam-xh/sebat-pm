@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:sebatpm/core/widgets/people_scope.dart';
 import 'package:sebatpm/core/widgets/person_avatar.dart';
 import 'package:sebatpm/core/widgets/rich_composer.dart';
 import 'package:sebatpm/core/widgets/rich_views.dart';
@@ -1016,9 +1017,12 @@ class _MessageTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final name = (message.authorName?.trim().isNotEmpty ?? false)
-        ? message.authorName!.trim()
-        : 'Unknown';
+    // The author's current name (T-006), else the one saved with it.
+    final name =
+        PeopleScope.profileOf(context, message.authorId)?.displayName ??
+        ((message.authorName?.trim().isNotEmpty ?? false)
+            ? message.authorName!.trim()
+            : 'Unknown');
     final time = message.createdAt == null
         ? ''
         : TimeOfDay.fromDateTime(message.createdAt!.toLocal()).format(context);

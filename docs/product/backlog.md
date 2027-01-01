@@ -138,18 +138,30 @@ Support multiple workspaces in the data model, but the bootstrapping path create
 
 ---
 
-### T-006 — Invite members by email
+### T-006 — Invite members by email (single team)
 - **Phase:** 0
 - **Track:** S
-- **Status:** v2
-- **Depends on:** multi-workspace
-- **PRD:** §7 Out of scope
+- **Status:** in_review
+- **Depends on:** T-004, T-005
+- **PRD:** §3 Admin, §5
+- **Architecture:** §4 `members`, `users/{uid}/private/push`; §5 avatars; §6
 
 **Description**  
-Parked: owner/admin invites while tenancy is a single shared team.
+The app is invite-only. An admin invites a Google email from Settings → Members. That person signs in with Google, chooses a display name and an optional photo, and joins. Anyone else who signs in sees "You don't have access yet" and no team data. Members edit their name and photo in Settings.
+
+**Acceptance criteria**
+- Given a Google account nobody invited, when it signs in, then it sees "You don't have access yet" with its email and a way to switch accounts, and the rules refuse it every team collection and file.
+- Given an admin, when they invite an email (optionally as admin), then it appears under "Invited"; inviting an existing or invalid email is refused.
+- Given an invited person, when they sign in, then they must enter a display name (1–50 characters, prefilled from Google) and may add a photo (image, up to 5 MB) before "Join SebatPM" lets them in.
+- Given a member, when they open Settings, then they can edit their name and photo; messages and comments show their current name and avatars show their photo.
+- Given an admin, when they make someone admin, remove an admin role, or remove someone (or cancel an invite), then it takes effect at once; a removed member is locked out while the app is open. Nobody can change or remove themselves, so an admin always remains.
+- Only active members appear in tag lists, the direct-message picker, assignees, the standup bot, and notifications.
+- Push tokens are private to each member (not readable by other members).
+- Everyone who had signed in before this change is a member; one chosen account is the first admin.
 
 **Out of scope**
-- Entire ticket until Workspace returns
+- Sending invite emails automatically (tell people yourself for now)
+- Multi-workspace and per-workspace roles
 
 ---
 

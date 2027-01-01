@@ -11,6 +11,7 @@ import 'package:sebatpm/features/projects/data/projects_repository.dart';
 import 'package:sebatpm/features/projects/project_board_screen.dart';
 import 'package:sebatpm/features/projects/projects_home_screen.dart';
 import 'package:sebatpm/features/projects/projects_scope.dart';
+import '../support/team_seed.dart';
 
 const mia = ProjectActor(uid: 'mia', displayName: 'Mia');
 
@@ -27,8 +28,8 @@ void main() {
   setUp(() async {
     db = FakeFirebaseFirestore();
     repo = FirestoreProjectsRepository(db);
-    await db.collection('users').doc('mia').set({'displayName': 'Mia'});
-    await db.collection('users').doc('bob').set({'displayName': 'Bob'});
+    await seedMember(db, uid: 'mia', name: 'Mia');
+    await seedMember(db, uid: 'bob', name: 'Bob');
   });
 
   Future<void> pump(WidgetTester tester, Widget home) async {

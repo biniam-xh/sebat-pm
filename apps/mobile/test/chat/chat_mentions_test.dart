@@ -11,6 +11,7 @@ import 'package:sebatpm/features/chat/data/chat_repository.dart';
 import 'package:sebatpm/features/notifications/push_registrar.dart';
 
 import '../fake_auth_repository.dart';
+import '../support/team_seed.dart';
 
 const me = ChatAuthor(uid: 'me', displayName: 'Mia');
 const general = 'default_general';
@@ -113,9 +114,9 @@ void main() {
       db = FakeFirebaseFirestore();
       repo = FirestoreChatRepository(db);
       await TeamBootstrap(firestore: db).ensureReady();
-      await db.doc('users/me').set({'displayName': 'Mia'});
-      await db.doc('users/ann').set({'displayName': 'Ann Lee'});
-      await db.doc('users/bob').set({'displayName': 'Bob'});
+      await seedMember(db, uid: 'me', name: 'Mia');
+      await seedMember(db, uid: 'ann', name: 'Ann Lee');
+      await seedMember(db, uid: 'bob', name: 'Bob');
     });
 
     Future<void> pumpChat(
@@ -218,13 +219,11 @@ void main() {
     final auth = FakeAuthRepository.signedIn(uid: 'u42');
     addTearDown(auth.dispose);
     final push = FakePushRegistrar();
+    final db = FakeFirebaseFirestore();
+    await seedTester(db, uid: 'u42');
 
     await tester.pumpWidget(
-      SebatPmApp(
-        authRepository: auth,
-        firestore: FakeFirebaseFirestore(),
-        pushRegistrar: push,
-      ),
+      SebatPmApp(authRepository: auth, firestore: db, pushRegistrar: push),
     );
     await settle(tester);
     expect(push.registered, ['u42']);

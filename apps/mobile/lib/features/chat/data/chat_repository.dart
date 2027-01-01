@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:sebatpm/data/team/active_profiles.dart';
 import 'package:sebatpm/data/integration/task_ref.dart';
 import 'package:sebatpm/data/team/team_bootstrap.dart';
 import 'package:sebatpm/features/chat/data/attachment_storage.dart';
@@ -112,10 +113,7 @@ class FirestoreChatRepository implements ChatRepository {
     // direct messages (T-029).
     final public = _channels
         .where('workspaceId', isEqualTo: workspaceId)
-        .where(
-          'type',
-          whereIn: [for (final t in ChannelType.public) t.name],
-        )
+        .where('type', whereIn: [for (final t in ChannelType.public) t.name])
         .snapshots()
         .map((snap) {
           final channels = snap.docs.map(_channelFromDoc).toList()
@@ -494,19 +492,12 @@ class FirestoreChatRepository implements ChatRepository {
   }
 
   @override
-  Stream<List<ChatMember>> watchMembers() {
-    return _db.collection('users').snapshots().map((snap) {
-      final members = <ChatMember>[];
-      for (final doc in snap.docs) {
-        final name = (doc.data()['displayName'] as String?)?.trim();
-        if (name != null && name.isNotEmpty) {
-          members.add(ChatMember(uid: doc.id, displayName: name));
-        }
-      }
-      members.sort((a, b) => a.displayName.compareTo(b.displayName));
-      return members;
-    });
-  }
+  Stream<List<ChatMember>> watchMembers() => watchActiveProfiles(_db).map(
+    (people) => [
+      for (final p in people)
+        ChatMember(uid: p.uid, displayName: p.displayName),
+    ],
+  );
 
   static int _typeOrder(ChannelType type) => switch (type) {
     ChannelType.general => 0,
@@ -531,8 +522,7 @@ class FirestoreChatRepository implements ChatRepository {
           if (m is String) m,
       ],
       memberNames: {
-        for (final e
-            in ((data['memberNames'] as Map?) ?? const {}).entries)
+        for (final e in ((data['memberNames'] as Map?) ?? const {}).entries)
           if (e.key is String && e.value is String)
             e.key as String: e.value as String,
       },

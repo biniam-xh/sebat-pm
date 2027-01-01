@@ -7,7 +7,7 @@ abstract class AuthRepository {
 
   AuthUser? get currentUser;
 
-  /// Interactive Google Sign-In → Firebase session + `users/{uid}` upsert.
+  /// Interactive Google Sign-In → Firebase session.
   Future<void> signInWithGoogle();
 
   Future<void> signOut();

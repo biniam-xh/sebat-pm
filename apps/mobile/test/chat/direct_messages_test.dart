@@ -1,4 +1,4 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +9,7 @@ import 'package:sebatpm/features/chat/chat_scope.dart';
 import 'package:sebatpm/features/chat/data/chat_integration.dart';
 import 'package:sebatpm/features/chat/data/chat_models.dart';
 import 'package:sebatpm/features/chat/data/chat_repository.dart';
+import '../support/team_seed.dart';
 
 const mia = ChatAuthor(uid: 'mia', displayName: 'Mia');
 const bob = ChatMember(uid: 'bob', displayName: 'Bob');
@@ -28,12 +29,8 @@ void main() {
     db = FakeFirebaseFirestore();
     repo = FirestoreChatRepository(db);
     await TeamBootstrap(firestore: db).ensureReady();
-    for (final (uid, name) in [
-      ('mia', 'Mia'),
-      ('bob', 'Bob'),
-      ('cy', 'Cy'),
-    ]) {
-      await db.doc('users/$uid').set({'displayName': name});
+    for (final (uid, name) in [('mia', 'Mia'), ('bob', 'Bob'), ('cy', 'Cy')]) {
+      await seedMember(db, uid: uid, name: name);
     }
   });
 
@@ -104,7 +101,10 @@ void main() {
   });
 
   group('T-029: direct messages screen', () {
-    Future<void> pumpChat(WidgetTester tester, {ChatAuthor author = mia}) async {
+    Future<void> pumpChat(
+      WidgetTester tester, {
+      ChatAuthor author = mia,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

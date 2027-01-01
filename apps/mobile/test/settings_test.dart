@@ -12,6 +12,7 @@ import 'package:sebatpm/features/settings/notification_prefs.dart';
 import 'package:sebatpm/features/settings/settings_screen.dart';
 
 import 'fake_auth_repository.dart';
+import 'support/team_seed.dart';
 
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 8; i++) {
@@ -80,7 +81,7 @@ void main() {
       addTearDown(auth.dispose);
       final db = FakeFirebaseFirestore();
       final uid = auth.currentUser!.uid;
-      await db.doc('users/$uid').set({'notifyLevel': 'mentions'});
+      await seedTester(db, uid: uid, profile: {'notifyLevel': 'mentions'});
 
       await tester.pumpWidget(SebatPmApp(authRepository: auth, firestore: db));
       await settle(tester);

@@ -1,25 +1,97 @@
 rules_version = '2';
 
-// MVP rules (architecture §6): authenticated users share the default
-// workspace. Tighten with membership/role helpers when workspace roles return.
+// Rules (architecture §6). Access is invite-only (T-006): a Google account
+// gets in only when `members/{email}` exists for its email. Invited people
+// may set up their profile and join; only active members see team data.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
+    function authed() {
       return request.auth != null;
     }
 
-    // Users may only write their own profile; any signed-in user can read profiles.
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function membership() {
+      return get(/databases/$(database)/documents/members/$(myEmail())).data;
+    }
+
+    // Invited or active: may write their own profile and join.
+    function isInvited() {
+      return authed()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/members/$(myEmail()));
+    }
+
+    // An active member of the team: may read and write team data.
+    function isMember() {
+      return isInvited() && membership().status == 'active';
+    }
+
+    function isAdmin() {
+      return isMember() && membership().role == 'admin';
+    }
+
+    // Who may use the app (T-006), keyed by lowercase email. Admins invite,
+    // change roles and remove; nobody changes or removes their own entry, so
+    // the team always keeps at least one admin. An invited person joins by
+    // marking their own entry active.
+    match /members/{email} {
+      allow get: if authed() && (email == myEmail() || isMember());
+      allow list: if isMember();
+      allow create: if isAdmin()
+        && email == email.lower()
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && request.resource.data.keys().hasOnly(
+          ['email', 'role', 'status', 'invitedBy', 'invitedAt'])
+        && request.resource.data.email == email
+        && request.resource.data.role in ['member', 'admin']
+        && request.resource.data.status == 'invited'
+        && request.resource.data.invitedBy == request.auth.uid
+        && request.resource.data.invitedAt == request.time;
+      allow update: if (isAdmin()
+          && email != myEmail()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['role'])
+          && request.resource.data.role in ['member', 'admin'])
+        || (isInvited()
+          && email == myEmail()
+          && resource.data.status == 'invited'
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'uid', 'joinedAt'])
+          && request.resource.data.status == 'active'
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.joinedAt == request.time);
+      allow delete: if isAdmin() && email != myEmail();
+    }
+
+    // Profiles. Members see each other's name and photo; you write your own
+    // (while invited, to set it up). Push tokens live in `private`, which
+    // only you and the server read.
     match /users/{userId} {
-      allow read: if signedIn();
+      allow read: if isMember() || (authed() && request.auth.uid == userId);
       // notifyLevel (T-028): "all" (default) or "mentions" (tags and bots).
-      allow write: if signedIn() && request.auth.uid == userId
-        && (request.resource == null
-          || !('notifyLevel' in request.resource.data)
-          || request.resource.data.notifyLevel in ['all', 'mentions']);
+      allow write: if isInvited() && request.auth.uid == userId
+        && (request.resource == null || (
+          (!('notifyLevel' in request.resource.data)
+            || request.resource.data.notifyLevel in ['all', 'mentions'])
+          && (!('displayName' in request.resource.data)
+            || (request.resource.data.displayName is string
+              && request.resource.data.displayName.size() >= 1
+              && request.resource.data.displayName.size() <= 50))
+          && (!('photoUrl' in request.resource.data)
+            || request.resource.data.photoUrl == null
+            || (request.resource.data.photoUrl is string
+              && request.resource.data.photoUrl.size() <= 2048))));
+
+      match /private/{docId} {
+        allow read, write: if isInvited() && request.auth.uid == userId;
+      }
 
       // Per-channel read markers for unread counts (T-026), private.
       match /channelReads/{channelId} {
-        allow read, write: if signedIn() && request.auth.uid == userId;
+        allow read, write: if isMember() && request.auth.uid == userId;
       }
     }
 
@@ -42,9 +114,9 @@ service cloud.firestore {
     match /channels/{channelId} {
       // Lists must say which kind they want: public types, or the member's
       // own direct messages (`members` array-contains).
-      allow get: if signedIn() && (resource == null || canSeeChannel(resource.data));
-      allow list: if signedIn() && canSeeChannel(resource.data);
-      allow create: if signedIn()
+      allow get: if isMember() && (resource == null || canSeeChannel(resource.data));
+      allow list: if isMember() && canSeeChannel(resource.data);
+      allow create: if isMember()
         && request.resource.data.workspaceId is string
         && (
           (channelId == request.resource.data.workspaceId + '_' + request.resource.data.name
@@ -74,7 +146,7 @@ service cloud.firestore {
       // Name/type/workspace are immutable; other fields (e.g. projectId link) may change.
       // Only custom channels can be archived (T-027). Direct messages change
       // only by their members, and never their membership.
-      allow update: if signedIn()
+      allow update: if isMember()
         && request.resource.data.diff(resource.data).unchangedKeys()
              .hasAll(['workspaceId', 'name', 'type', 'createdBy'])
         && (!isDirect(resource.data)
@@ -87,9 +159,9 @@ service cloud.firestore {
 
       // Messages (T-018): append-only, authored as yourself.
       match /messages/{messageId} {
-        allow read: if signedIn() && canSeeChannel(channelData(channelId));
+        allow read: if isMember() && canSeeChannel(channelData(channelId));
         // Text, attachments (T-022, at most 5), or both.
-        allow create: if signedIn()
+        allow create: if isMember()
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.bodyMd is string
           && request.resource.data.bodyMd.size() <= 4000
@@ -106,7 +178,7 @@ service cloud.firestore {
         allow update: if false;
         // T-024: authors may delete their own message within 1 hour
         // (MessageDeletion.window). App posts (board events) stay.
-        allow delete: if signedIn()
+        allow delete: if isMember()
           && resource.data.authorId == request.auth.uid
           && !('boardEvent' in resource.data)
           && request.time < resource.data.createdAt + duration.value(1, 'h');
@@ -118,7 +190,7 @@ service cloud.firestore {
       // Never read by clients (messages carry a copy); closed so direct
       // message attachments (T-029) cannot be listed by others.
       allow read: if false;
-      allow create: if signedIn()
+      allow create: if isMember()
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.sizeBytes is int
         && request.resource.data.sizeBytes <= 10 * 1024 * 1024;
@@ -151,19 +223,19 @@ service cloud.firestore {
               && d.columns.hasOnly(['backlog', 'ready', 'in_progress', 'in_review', 'done'])));
       }
 
-      allow read: if signedIn();
-      allow create: if signedIn()
+      allow read: if isMember();
+      allow create: if isMember()
         && validProject(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid;
-      allow update: if signedIn()
+      allow update: if isMember()
         && validProject(request.resource.data)
         && request.resource.data.diff(resource.data).unchangedKeys()
              .hasAll(['workspaceId', 'createdBy']);
       allow delete: if false;
 
       match /epics/{epicId} {
-        allow read: if signedIn();
-        allow create, update: if signedIn()
+        allow read: if isMember();
+        allow create, update: if isMember()
           && str(request.resource.data.title, 1, 120)
           && str(request.resource.data.description, 0, 500)
           && optColor(request.resource.data);
@@ -171,8 +243,8 @@ service cloud.firestore {
       }
 
       match /tags/{tagId} {
-        allow read: if signedIn();
-        allow create, update: if signedIn()
+        allow read: if isMember();
+        allow create, update: if isMember()
           && str(request.resource.data.name, 1, 30)
           && request.resource.data.color is int;
         allow delete: if false;
@@ -189,11 +261,11 @@ service cloud.firestore {
             && d.archived is bool;
         }
 
-        allow read: if signedIn();
-        allow create: if signedIn()
+        allow read: if isMember();
+        allow create: if isMember()
           && validTask(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid;
-        allow update: if signedIn()
+        allow update: if isMember()
           && validTask(request.resource.data)
           && request.resource.data.diff(resource.data).unchangedKeys()
                .hasAll(['createdBy']);
@@ -202,8 +274,8 @@ service cloud.firestore {
         // Comments (T-013): append-only, authored as yourself; same shape and
         // limits as channel messages.
         match /comments/{commentId} {
-          allow read: if signedIn();
-          allow create: if signedIn()
+          allow read: if isMember();
+          allow create: if isMember()
             && request.resource.data.authorId == request.auth.uid
             && str(request.resource.data.bodyMd, 0, 4000)
             && request.resource.data.attachmentIds is list
@@ -220,8 +292,8 @@ service cloud.firestore {
 
     // Standup bot schedule (T-015), one per workspace; any member may edit.
     match /standupConfig/{workspaceId} {
-      allow read: if signedIn();
-      allow create, update: if signedIn()
+      allow read: if isMember();
+      allow create, update: if isMember()
         && request.resource.data.enabled is bool
         && request.resource.data.time is string
         && request.resource.data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
@@ -237,16 +309,16 @@ service cloud.firestore {
 
     // Standup runs are written only by the standupTick function.
     match /standupRuns/{runId} {
-      allow read: if signedIn();
+      allow read: if isMember();
       allow write: if false;
     }
 
     // Everything else (workspaces, ...). Excludes collections with their own
     // rules above, because overlapping matches are OR'd.
     match /{collection}/{document=**} {
-      allow read, write: if signedIn()
-        && !(collection in ['users', 'channels', 'attachments', 'projects',
-                            'standupConfig', 'standupRuns']);
+      allow read, write: if isMember()
+        && !(collection in ['users', 'members', 'channels', 'attachments',
+                            'projects', 'standupConfig', 'standupRuns']);
     }
   }
 }
