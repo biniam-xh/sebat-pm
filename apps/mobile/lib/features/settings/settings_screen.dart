@@ -105,14 +105,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         key: Key('notify-all'),
                         value: NotificationLevel.all,
                         title: Text('All messages'),
-                        subtitle: Text('Every new message in any channel.'),
+                        subtitle: Text(
+                          'Every new message in any channel, plus direct '
+                          'messages.',
+                        ),
                       ),
                       RadioListTile<NotificationLevel>(
                         key: Key('notify-mentions'),
                         value: NotificationLevel.mentions,
                         title: Text('Tags and bots only'),
                         subtitle: Text(
-                          'Only when someone tags you, plus standup and '
+                          'Only direct messages, tags, and standup and '
                           'board updates.',
                         ),
                       ),

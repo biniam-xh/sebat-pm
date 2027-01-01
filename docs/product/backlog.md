@@ -314,7 +314,7 @@ A Settings page (gear in the app bar) where each member chooses which chat messa
 
 **Acceptance criteria**
 - Given I never changed the setting, then every new message by someone else in any channel notifies me ("<Name> in #channel").
-- Given I choose "Tags and bots only", then I am notified only when tagged, for standup posts that tag me, and for board updates.
+- Given I choose "Tags and bots only", then I am notified only when tagged, for standup posts that tag me, for board updates, and (T-029) for direct messages, which notify under either option.
 - Tagged members always get "<Name> mentioned you"; nobody is notified of their own message; standup posts reach only the people they tag.
 - While I am looking at a channel, its notifications are not shown.
 
