@@ -33,12 +33,16 @@ class SettingsScreen extends StatefulWidget {
     required this.repository,
     this.displayName,
     this.email,
+    this.onSignOut,
   });
 
   final String uid;
   final NotificationPrefsRepository repository;
   final String? displayName;
   final String? email;
+
+  /// Signs the member out; the Sign out row shows only when this is set.
+  final Future<void> Function()? onSignOut;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -62,6 +66,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _pending = null);
     }
+  }
+
+  Future<void> _confirmSignOut() async {
+    final signOut = widget.onSignOut;
+    if (signOut == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'This phone stops getting notifications until you sign in again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm-sign-out'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await signOut();
   }
 
   @override
@@ -175,6 +205,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 );
               },
             ),
+            if (widget.onSignOut != null) ...[
+              const Divider(),
+              ListTile(
+                key: const Key('settings-sign-out'),
+                leading: Icon(Icons.logout, color: theme.colorScheme.error),
+                title: Text(
+                  'Sign out',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+                onTap: _confirmSignOut,
+              ),
+            ],
           ],
         ),
       ),

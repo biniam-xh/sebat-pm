@@ -58,13 +58,17 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  /// Signs out from Settings: closes the pages above the shell first, so the
+  /// sign-in screen is what shows afterwards.
   Future<void> _signOut() async {
     final auth = AuthScope.maybeOf(context);
     if (auth == null) {
       return;
     }
+    final push = NotificationsScope.maybeOf(context);
+    Navigator.of(context).popUntil((route) => route.isFirst);
     // Unregister while still signed in, so the token write is allowed.
-    await NotificationsScope.maybeOf(context)?.unregister();
+    await push?.unregister();
     await auth.signOut();
   }
 
@@ -96,6 +100,7 @@ class _AppShellState extends State<AppShell> {
               MemberScope.maybeOf(context)?.session?.displayName ??
               user.displayName,
           email: user.email,
+          onSignOut: _signOut,
         ),
       ),
     );
@@ -115,12 +120,6 @@ class _AppShellState extends State<AppShell> {
               tooltip: 'Settings',
               onPressed: _openSettings,
               icon: const Icon(Icons.settings_outlined),
-            ),
-          if (AuthScope.maybeOf(context) != null)
-            IconButton(
-              tooltip: 'Sign out',
-              onPressed: _signOut,
-              icon: const Icon(Icons.logout),
             ),
         ],
         bottom: PreferredSize(

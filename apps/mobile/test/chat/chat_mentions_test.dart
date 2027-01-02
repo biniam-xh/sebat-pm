@@ -228,7 +228,15 @@ void main() {
     await settle(tester);
     expect(push.registered, ['u42']);
 
-    await tester.tap(find.byTooltip('Sign out'));
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-sign-out')),
+      100,
+    );
+    await tester.tap(find.byKey(const Key('settings-sign-out')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-sign-out')));
     await settle(tester);
     expect(push.unregisterCalls, 1);
     expect(auth.signOutCalls, 1);

@@ -42,17 +42,40 @@ void main() {
     expect(find.text('#general'), findsWidgets);
     expect(find.byTooltip('Show channels'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
-    expect(find.byTooltip('Sign out'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsOneWidget);
+    expect(find.byTooltip('Sign out'), findsNothing);
   });
 
-  testWidgets('sign out returns to sign-in screen', (tester) async {
+  testWidgets('sign out from settings returns to sign-in screen', (
+    tester,
+  ) async {
     final auth = FakeAuthRepository.signedIn();
     addTearDown(auth.dispose);
+    final db = FakeFirebaseFirestore();
+    await seedTester(db);
 
-    await tester.pumpWidget(SebatPmApp(authRepository: auth));
-    await tester.pump();
+    await tester.pumpWidget(SebatPmApp(authRepository: auth, firestore: db));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
-    await tester.tap(find.byTooltip('Sign out'));
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-sign-out')),
+      100,
+    );
+    await tester.tap(find.byKey(const Key('settings-sign-out')));
+    await tester.pumpAndSettle();
+
+    // Cancel keeps the member signed in.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(auth.signOutCalls, 0);
+
+    await tester.tap(find.byKey(const Key('settings-sign-out')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-sign-out')));
     await tester.pumpAndSettle();
 
     expect(auth.signOutCalls, 1);
