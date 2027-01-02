@@ -25,6 +25,57 @@ class ForegroundPush {
   final String? taskId;
 }
 
+/// Whether this device gets pushes, as Settings shows it (T-031).
+enum DevicePush {
+  /// The phone app asks for permission by itself at sign-in.
+  automatic,
+
+  /// This browser cannot get pushes. On an iPhone, the web app must be added
+  /// to the Home Screen first.
+  unsupported,
+
+  /// The browser can, but the member has not been asked yet. iPhones only
+  /// allow asking from a tap, so the web app waits for one.
+  needsPermission,
+
+  /// The member said no; only the browser's settings can undo it.
+  blocked,
+
+  /// Pushes arrive on this device.
+  on,
+}
+
+/// Maps the browser's answer to what Settings shows.
+DevicePush devicePushFor({
+  required bool supported,
+  required AuthorizationStatus status,
+}) {
+  if (!supported) return DevicePush.unsupported;
+  return switch (status) {
+    AuthorizationStatus.authorized ||
+    AuthorizationStatus.provisional => DevicePush.on,
+    AuthorizationStatus.denied => DevicePush.blocked,
+    AuthorizationStatus.notDetermined => DevicePush.needsPermission,
+  };
+}
+
+/// What a web push link opens, as push data (T-031): the web app is opened
+/// at `/?channel=…` or `/?project=…&task=…`.
+Map<String, String> pushDataFromLink(Uri link) {
+  final q = link.queryParameters;
+  final project = q['project'];
+  final task = q['task'];
+  if (project != null &&
+      project.isNotEmpty &&
+      task != null &&
+      task.isNotEmpty) {
+    return {'projectId': project, 'taskId': task};
+  }
+  final channel = q['channel'];
+  if (channel != null && channel.isNotEmpty) return {'channelId': channel};
+  return const {};
+}
+
 /// Device push registration (T-023). Keeps `users/{uid}/private/push`
 /// `fcmTokens` (private since T-006) in step
 /// with the signed-in account and routes notification taps to a channel.
@@ -36,6 +87,13 @@ abstract class PushRegistrar {
   /// Removes this device's token before sign-out, so the next account on the
   /// device does not receive the previous account's pushes.
   Future<void> unregister();
+
+  /// Whether this device gets pushes (T-031).
+  Future<DevicePush> status() async => DevicePush.automatic;
+
+  /// Asks for permission from a tap and, if given, saves this device's
+  /// token. Returns the status after asking.
+  Future<DevicePush> enable() => status();
 }
 
 class FirebasePushRegistrar implements PushRegistrar {
@@ -47,7 +105,9 @@ class FirebasePushRegistrar implements PushRegistrar {
     this.onOpenTask,
     this.localNotifier,
     this.isChannelOnScreen,
-  });
+    bool? web,
+    this._launchLink,
+  }) : _web = web ?? kIsWeb;
 
   final FirebaseMessaging _messaging;
   final FirebaseFirestore _db;
@@ -70,6 +130,14 @@ class FirebasePushRegistrar implements PushRegistrar {
   final bool Function(String channelId)? isChannelOnScreen;
   var _localReady = false;
 
+  /// The web app (T-031): it never asks for permission without a tap, and a
+  /// notification opens it at a link instead of reporting a tap.
+  final bool _web;
+  final Uri? _launchLink;
+
+  /// The link the app was opened at is followed once, at the first sign-in.
+  var _linkFollowed = false;
+
   String? _uid;
   String? _token;
   final _subs = <StreamSubscription<Object?>>[];
@@ -80,6 +148,10 @@ class FirebasePushRegistrar implements PushRegistrar {
     await _stopListening();
     _uid = uid;
 
+    if (_web) {
+      await _registerWeb(uid);
+      return;
+    }
     await _messaging.requestPermission();
     final local = localNotifier;
     if (local != null && !_localReady) {
@@ -101,6 +173,53 @@ class FirebasePushRegistrar implements PushRegistrar {
     // App launched by tapping a notification while it was closed.
     final initial = await _messaging.getInitialMessage();
     if (initial != null) _handleOpened(initial);
+  }
+
+  /// Web: save a token only if permission was given before; Settings asks.
+  Future<void> _registerWeb(String uid) async {
+    if (!_linkFollowed) {
+      _linkFollowed = true;
+      final link = _launchLink ?? (kIsWeb ? Uri.base : null);
+      final data = link == null
+          ? const <String, String>{}
+          : pushDataFromLink(link);
+      if (data.isNotEmpty) _route(data);
+    }
+    if (await status() != DevicePush.on) return;
+    await _startWebPush(uid);
+  }
+
+  Future<void> _startWebPush(String uid) async {
+    final token = await _messaging.getToken();
+    if (token != null) await _saveToken(uid, token);
+    _subs
+      ..add(_messaging.onTokenRefresh.listen((t) => _saveToken(uid, t)))
+      ..add(FirebaseMessaging.onMessage.listen(_handleForeground));
+  }
+
+  @override
+  Future<DevicePush> status() async {
+    if (!_web) return DevicePush.automatic;
+    final supported = await _messaging.isSupported();
+    if (!supported) return DevicePush.unsupported;
+    final settings = await _messaging.getNotificationSettings();
+    return devicePushFor(supported: true, status: settings.authorizationStatus);
+  }
+
+  @override
+  Future<DevicePush> enable() async {
+    if (!_web) return DevicePush.automatic;
+    if (!await _messaging.isSupported()) return DevicePush.unsupported;
+    final settings = await _messaging.requestPermission();
+    final result = devicePushFor(
+      supported: true,
+      status: settings.authorizationStatus,
+    );
+    final uid = _uid;
+    if (result == DevicePush.on && uid != null && _token == null) {
+      await _startWebPush(uid);
+    }
+    return result;
   }
 
   @override

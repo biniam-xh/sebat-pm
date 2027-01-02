@@ -1,11 +1,11 @@
 {
-    "name": "sebatpm",
-    "short_name": "sebatpm",
-    "start_url": ".",
+    "name": "SebatPM",
+    "short_name": "SebatPM",
+    "start_url": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F4FBF9",
+    "theme_color": "#0F766E",
+    "description": "Team chat and project boards.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
@@ -31,5 +31,6 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "scope": "/"
 }

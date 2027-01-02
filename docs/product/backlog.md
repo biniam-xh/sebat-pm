@@ -377,6 +377,28 @@ Replace the stub forest-green theme with a deep emerald brand color (`#0F766E`),
 
 ---
 
+### T-031 — Web app for iPhone (Home Screen)
+- **Phase:** 1a
+- **Track:** C
+- **Status:** in_review
+- **Depends on:** T-006, T-023, T-028
+- **Architecture:** §8 Web app
+
+**Description**  
+Serve the app on the web so teammates with an iPhone can use it without an Apple developer account: open it in Safari, add it to the Home Screen, and get notifications.
+
+**Acceptance criteria**
+- Given the web address, then the app opens, and "Continue with Google" signs in on an iPhone Home Screen web app as well as in a desktop browser; the invite check (T-006) applies as in the phone app.
+- The web app never asks for notification permission by itself. Settings shows this device's status: off with a "Turn on" button, on, blocked (how to allow it), or not available (how to add it to the Home Screen on an iPhone).
+- Given notifications are on, then pushes arrive while the web app is closed, as in the phone app (T-023, T-028), and tapping one opens its channel or task.
+- Pictures and attachments show and upload on the web.
+- The Android app is unchanged.
+
+**Out of scope**
+- A native iOS build (needs an Apple developer account), offline use, a custom app icon
+
+---
+
 ## Phase 1b — PM core (Track P) — parallel with 1a
 
 ### T-007 — Create and archive projects

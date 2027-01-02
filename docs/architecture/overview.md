@@ -4,7 +4,7 @@
 
 | Layer | Choice |
 |-------|--------|
-| Mobile | Flutter (iOS + Android) |
+| Mobile | Flutter (iOS + Android), plus the same app as a web app on Firebase Hosting (T-031) |
 | Auth | Firebase Authentication (email/password, Google, Apple) |
 | Database | Cloud Firestore |
 | Files | Firebase Storage |
@@ -207,6 +207,13 @@ Parked until later phase: standup *scheduler* + reminder schedulers (channel `#s
 - Optimistic local updates for drag-and-drop status changes.
 - Markdown render for descriptions, comments, messages.
 - Deep links: `sebatpm://tasks/{id}`, `sebatpm://channels/{id}`.
+
+### Web app (T-031)
+
+- Built with `flutter build web`, served by Firebase Hosting from the project's `firebaseapp.com` domain (the `web.app` copy redirects there). That domain is the Auth domain, so Google sign-in uses a same-site redirect, which works in an iPhone Home Screen web app where popups don't.
+- iPhones get pushes only in a web app added to the Home Screen (iOS 16.4+), and permission can only be asked from a tap: the web app never asks at sign-in; Settings shows this device's status and a "Turn on" button.
+- `web/firebase-messaging-sw.js` shows background pushes; it loads the project's config from Hosting's `/__/firebase/init.js`, so no config is committed. Functions add `webpush.fcmOptions.link` (`/?channel=…` or `/?project=…&task=…`), which the app opens at the first sign-in.
+- The Storage bucket allows the Hosting origins to read files (`storage.cors.json`), or the browser refuses pictures and attachments.
 
 ## 9. Environments
 

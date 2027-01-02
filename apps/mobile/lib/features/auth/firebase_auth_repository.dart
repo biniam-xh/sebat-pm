@@ -34,7 +34,10 @@ class FirebaseAuthRepository implements AuthRepository {
   @override
   Future<void> signInWithGoogle() async {
     if (kIsWeb) {
-      await _auth.signInWithPopup(GoogleAuthProvider());
+      // A full-page redirect, not a popup: popups don't come back to a web
+      // app opened from an iPhone's Home Screen (T-031). The app is served
+      // from the auth domain, so the sign-in stays on one site.
+      await _auth.signInWithRedirect(GoogleAuthProvider());
       return;
     }
 

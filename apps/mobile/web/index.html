@@ -18,19 +18,29 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Team chat and project boards.">
+  <meta name="theme-color" content="#0F766E">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="sebatpm">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="SebatPM">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>sebatpm</title>
+  <title>SebatPM</title>
   <link rel="manifest" href="manifest.json">
+  <script>
+    // Google sign-in runs on the project's firebaseapp.com domain; the
+    // web.app copy of the site moves there so sign-in stays on one site
+    // (T-031).
+    if (location.hostname.endsWith('.web.app')) {
+      location.replace(location.href.replace('.web.app', '.firebaseapp.com'));
+    }
+  </script>
 </head>
 <body>
   <!--

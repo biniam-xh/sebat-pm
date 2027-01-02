@@ -1,0 +1,11 @@
+[
+  {
+    "origin": [
+      "https://sebatpm-dev-a8ff0.firebaseapp.com",
+      "https://sebatpm-dev-a8ff0.web.app"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Length"],
+    "maxAgeSeconds": 3600
+  }
+]

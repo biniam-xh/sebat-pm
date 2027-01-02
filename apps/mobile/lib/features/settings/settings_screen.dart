@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:sebatpm/core/widgets/person_avatar.dart';
+import 'package:sebatpm/features/notifications/notifications_scope.dart';
+import 'package:sebatpm/features/notifications/push_registrar.dart';
 import 'package:sebatpm/features/settings/notification_prefs.dart';
 import 'package:sebatpm/features/team/member_gate.dart';
 import 'package:sebatpm/features/team/members_screen.dart';
@@ -171,6 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
+            const _DevicePushTile(),
             StreamBuilder<NotificationLevel>(
               stream: _level,
               builder: (context, snap) {
@@ -220,6 +223,104 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Whether this device gets pushes, and a button to turn them on, for the
+/// web app (T-031). The phone app asks by itself, so it shows nothing.
+class _DevicePushTile extends StatefulWidget {
+  const _DevicePushTile();
+
+  @override
+  State<_DevicePushTile> createState() => _DevicePushTileState();
+}
+
+class _DevicePushTileState extends State<_DevicePushTile> {
+  PushRegistrar? _registrar;
+  DevicePush? _status;
+  var _asking = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final registrar = NotificationsScope.maybeOf(context);
+    if (registrar != _registrar) {
+      _registrar = registrar;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final registrar = _registrar;
+    if (registrar == null) return;
+    try {
+      final status = await registrar.status();
+      if (mounted) setState(() => _status = status);
+    } catch (error) {
+      debugPrint('Push status failed: $error');
+    }
+  }
+
+  Future<void> _enable() async {
+    final registrar = _registrar;
+    if (registrar == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _asking = true);
+    try {
+      final status = await registrar.enable();
+      if (mounted) setState(() => _status = status);
+    } catch (error) {
+      debugPrint('Turning on pushes failed: $error');
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('Could not turn on notifications.')),
+      );
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (status == null || status == DevicePush.automatic) {
+      return const SizedBox.shrink();
+    }
+    final (icon, title, subtitle) = switch (status) {
+      DevicePush.on => (
+        Icons.notifications_active_outlined,
+        'On for this device',
+        'New messages show up here as notifications.',
+      ),
+      DevicePush.needsPermission => (
+        Icons.notifications_none,
+        'Off for this device',
+        'Turn them on to hear about new messages.',
+      ),
+      DevicePush.blocked => (
+        Icons.notifications_off_outlined,
+        'Blocked for this device',
+        'Allow notifications for SebatPM in your browser or phone settings.',
+      ),
+      _ => (
+        Icons.notifications_off_outlined,
+        'Not available in this browser',
+        'On iPhone: tap Share, then Add to Home Screen, and open SebatPM '
+            'from your Home Screen.',
+      ),
+    };
+    return ListTile(
+      key: const Key('device-push'),
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: status == DevicePush.needsPermission
+          ? FilledButton(
+              key: const Key('device-push-enable'),
+              onPressed: _asking ? null : _enable,
+              child: const Text('Turn on'),
+            )
+          : null,
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:sebatpm/app/app_shell.dart';
@@ -122,7 +123,8 @@ class _SebatPmAppState extends State<SebatPmApp> {
                 onOpenChannel: (id) => _openChannelRequests.value = id,
                 onOpenTask: _openTaskById,
                 onForeground: _showForegroundPush,
-                localNotifier: DeviceLocalNotifier(),
+                // The browser shows web pushes itself (T-031).
+                localNotifier: kIsWeb ? null : DeviceLocalNotifier(),
                 isChannelOnScreen: (id) => _visibleChannel.value == id,
               )
             : null);

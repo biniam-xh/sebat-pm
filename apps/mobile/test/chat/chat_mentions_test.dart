@@ -31,6 +31,20 @@ class FakePushRegistrar implements PushRegistrar {
 
   @override
   Future<void> unregister() async => unregisterCalls++;
+
+  /// What [status] reports; the phone app's default.
+  DevicePush device = DevicePush.automatic;
+  int enableCalls = 0;
+
+  @override
+  Future<DevicePush> status() async => device;
+
+  @override
+  Future<DevicePush> enable() async {
+    enableCalls++;
+    device = DevicePush.on;
+    return device;
+  }
 }
 
 void main() {

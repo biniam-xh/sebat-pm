@@ -16,6 +16,7 @@ import {
 } from "./mentions";
 import { cleanupFor } from "./deletion";
 import { activeUids, mergeTokens } from "./members";
+import { webAppLink } from "./web_push";
 import {
   MessageKind,
   chunks,
@@ -41,6 +42,11 @@ import {
   shouldStart,
   standupPush,
 } from "./standup";
+
+/** The Firebase project the functions run in. */
+function projectId(): string {
+  return process.env.GCLOUD_PROJECT ?? JSON.parse(process.env.FIREBASE_CONFIG ?? "{}").projectId ?? "";
+}
 
 initializeApp();
 
@@ -98,6 +104,11 @@ async function sendMentionPush(opts: {
         // app creates the high-importance "messages" channel (banner +
         // sound); older installs fall back to the default channel.
         notification: { tag: opts.tag, channelId: "messages" },
+      },
+      // The web app (T-031): one notification per item, and a tap opens it.
+      webpush: {
+        notification: { tag: opts.tag },
+        fcmOptions: { link: webAppLink(projectId(), opts.data) },
       },
     });
     success += response.successCount;
