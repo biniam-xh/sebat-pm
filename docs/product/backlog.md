@@ -356,7 +356,7 @@ One-to-one private conversations. "Direct messages" in the channel list, "+" to 
 
 ---
 
-### T-030 — Indigo brand theme and softer text fields
+### T-030 — Emerald brand theme and softer text fields
 - **Phase:** 1a
 - **Track:** C
 - **Status:** in_review
@@ -364,11 +364,11 @@ One-to-one private conversations. "Direct messages" in the channel list, "+" to 
 - **Architecture:** —
 
 **Description**  
-Replace the stub forest-green theme with an indigo brand color (`#4F46E5`), plain surface app bars, and one soft field style used by every text field.
+Replace the stub forest-green theme with a deep emerald brand color (`#0F766E`), plain surface app bars, and one soft field style used by every text field.
 
 **Acceptance criteria**
-- Buttons, selected tabs, unread badges and links use the indigo; the top bar is plain white (dark gray in dark mode) in both Chat and Projects.
-- Text fields are softly filled with rounded corners and no resting outline, and show a thin indigo edge while focused; errors show a red edge.
+- Buttons, selected tabs, unread badges and links use the emerald; the top bar is plain white (dark gray in dark mode) in both Chat and Projects.
+- Text fields are softly filled with rounded corners and no resting outline, and show a thin emerald edge while focused; errors show a red edge.
 - The message box (chat and task comments) is pill-shaped with slightly larger text; attach and send sit in line with it, and send stays faded until there is something to send.
 - Board status colors and person avatar colors are unchanged.
 

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-/// SebatPM brand theme (T-030): indigo, with plain surface app bars so the
+/// SebatPM brand theme (T-030): deep emerald, with plain surface app bars so the
 /// brand color is kept for actions, selection and unread badges.
 abstract final class AppTheme {
-  /// The brand indigo; `fidelity` keeps primary close to this exact shade.
-  static const brand = Color(0xFF4F46E5);
+  /// The brand emerald; `fidelity` keeps primary close to this exact shade.
+  static const brand = Color(0xFF0F766E);
 
   /// Corner radius shared by text fields.
   static const fieldRadius = 12.0;
