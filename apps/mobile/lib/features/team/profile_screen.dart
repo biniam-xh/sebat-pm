@@ -222,10 +222,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               enabled: !_saving,
               maxLength: maxDisplayNameLength,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Display name',
-                border: OutlineInputBorder(),
-              ),
+              decoration: const InputDecoration(labelText: 'Display name'),
               onSubmitted: (_) => _save(),
             ),
             const SizedBox(height: 4),

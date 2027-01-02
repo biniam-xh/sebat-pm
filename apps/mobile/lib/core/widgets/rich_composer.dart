@@ -219,7 +219,7 @@ class RichComposerState extends State<RichComposer> {
           left: false,
           right: false,
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -237,11 +237,15 @@ class RichComposerState extends State<RichComposer> {
                     maxLines: 5,
                     textCapitalization: TextCapitalization.sentences,
                     onChanged: (_) => setState(() {}),
+                    style: const TextStyle(fontSize: 16),
                     decoration: InputDecoration(
                       hintText: widget.hintText,
-                      border: const OutlineInputBorder(),
                       isDense: true,
-                    ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                    ).applyDefaults(_pillFields(Theme.of(context))),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -262,4 +266,21 @@ class RichComposerState extends State<RichComposer> {
       ],
     );
   }
+}
+
+/// The app's field style with fully rounded ends, like a chat app's message
+/// box: each themed border keeps its color and width, only the radius changes.
+InputDecorationThemeData _pillFields(ThemeData theme) {
+  final base = theme.inputDecorationTheme;
+  InputBorder? pill(InputBorder? b) => b is OutlineInputBorder
+      ? b.copyWith(borderRadius: BorderRadius.circular(24))
+      : b;
+  return base.copyWith(
+    border: pill(base.border),
+    enabledBorder: pill(base.enabledBorder),
+    disabledBorder: pill(base.disabledBorder),
+    focusedBorder: pill(base.focusedBorder),
+    errorBorder: pill(base.errorBorder),
+    focusedErrorBorder: pill(base.focusedErrorBorder),
+  );
 }

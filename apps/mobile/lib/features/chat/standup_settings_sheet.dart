@@ -140,7 +140,6 @@ class _StandupSettingsSheetState extends State<_StandupSettingsSheet> {
                   : StandupConfig.defaultFollowUpMinutes,
               decoration: const InputDecoration(
                 labelText: 'Ask missing people again after',
-                border: OutlineInputBorder(),
               ),
               items: [
                 for (final m in StandupConfig.followUpChoices)
